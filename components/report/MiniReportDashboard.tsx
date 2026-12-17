@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo, useRef, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   eligibilityScenarios,
@@ -13,7 +13,10 @@ import {
 import { fegliAnnualCost, fegliCoverageAmount } from "@/lib/fegli-rates";
 import { agencyMatch, missedMatch } from "@/lib/tsp-projections";
 import { usd, formatDateLong } from "@/lib/format";
+import { INTAKE_STORAGE_KEY, loadIntake, type IntakeInfo } from "@/lib/intake";
+import { profileFacts } from "@/lib/profile-facts";
 import Accordion from "@/components/ui/Accordion";
+import ProfileFacts from "@/components/report/ProfileFacts";
 import EligibilityTimeline from "@/components/report/EligibilityTimeline";
 import type { WizardState } from "@/components/wizard-state";
 
@@ -75,6 +78,14 @@ export default function MiniReportDashboard({ state, onContinueToFull, onStartOv
 
   const fegliCost = fegliAnnualCost(fegli, currentAge, federal.salary);
   const fegliCoverage = fegliCoverageAmount(fegli, federal.salary);
+  const [intake, setIntake] = useState<IntakeInfo | null>(null);
+  useEffect(() => {
+    setIntake(loadIntake());
+  }, []);
+  const facts = useMemo(
+    () => profileFacts(federal, tsp, intake),
+    [federal, tsp, intake]
+  );
 
   // Save mini report submission
   const submissionSaved = useRef(false);
@@ -83,7 +94,7 @@ export default function MiniReportDashboard({ state, onContinueToFull, onStartOv
     submissionSaved.current = true;
     let intake: unknown = null;
     try {
-      intake = JSON.parse(window.sessionStorage.getItem("ub-intake") ?? "null");
+      intake = JSON.parse(window.sessionStorage.getItem(INTAKE_STORAGE_KEY) ?? "null");
     } catch {
       intake = null;
     }
@@ -133,9 +144,12 @@ export default function MiniReportDashboard({ state, onContinueToFull, onStartOv
             gettingFullMatch={gettingFullMatch}
             matchTotal={matchTotal}
             matchMissed={matchMissed}
+            profileFacts={facts}
           />
         </div>
       </div>
+
+      <ProfileFacts state={state} />
 
       {/* Section A: Eligibility */}
       <Accordion title="A. FERS Retirement Eligibility" defaultOpen>

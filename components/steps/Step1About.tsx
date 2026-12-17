@@ -4,11 +4,9 @@ import { useEffect, useState } from "react";
 import { ADVISORS, type Advisor } from "@/lib/advisors";
 import { mraLabel } from "@/lib/fers-calculations";
 import { ageFromISO, yearsMonthsLabel } from "@/lib/format";
-import type {
-  FederalStatus,
-  MaritalStatus,
-  UnionAffiliation,
-} from "@/types/federal";
+import { MARITAL_OPTIONS } from "@/lib/marital";
+import { unionOptionsFor } from "@/lib/unions";
+import type { FederalStatus, UnionAffiliation } from "@/types/federal";
 import MoneyInput from "@/components/ui/MoneyInput";
 import Callout from "@/components/ui/Callout";
 import type { WizardState } from "@/components/wizard-state";
@@ -19,8 +17,6 @@ interface Props {
   onNext: () => void;
   errors: Record<string, string>;
 }
-
-const UNIONS: UnionAffiliation[] = ["AFGE", "NTEU", "NFFE", "AFSCME", "None", "Other"];
 
 export default function Step1About({ state, setState, onNext, errors }: Props) {
   const { federal } = state;
@@ -134,58 +130,78 @@ export default function Step1About({ state, setState, onNext, errors }: Props) {
       <div>
         <span className="label">Marital status</span>
         <div className="flex gap-2" role="group" aria-label="Marital status">
-          {(["single", "married"] as MaritalStatus[]).map((m) => (
+          {MARITAL_OPTIONS.map((option) => (
             <button
-              key={m}
+              key={option.value}
               type="button"
-              className={`pill flex-1 ${federal.maritalStatus === m ? "pill-active" : ""}`}
-              aria-pressed={federal.maritalStatus === m}
-              onClick={() => setFederal({ maritalStatus: m })}
+              className={`pill flex-1 ${federal.maritalStatus === option.value ? "pill-active" : ""}`}
+              aria-pressed={federal.maritalStatus === option.value}
+              onClick={() => setFederal({ maritalStatus: option.value })}
             >
-              {m === "single" ? "Single" : "Married"}
+              {option.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Dependents + Union */}
-      <div className="grid gap-6 sm:grid-cols-2">
-        <div>
-          <label htmlFor="dependents" className="label">
-            Number of dependents
-          </label>
-          <select
-            id="dependents"
-            className="input"
-            value={federal.dependents}
-            onChange={(e) =>
-              setFederal({ dependents: Number(e.target.value) as 0 | 1 | 2 | 3 | 4 })
-            }
-          >
-            <option value={0}>0</option>
-            <option value={1}>1</option>
-            <option value={2}>2</option>
-            <option value={3}>3</option>
-            <option value={4}>4+</option>
-          </select>
-        </div>
-        <div>
-          <label htmlFor="union" className="label">
-            Union affiliation
-          </label>
-          <select
-            id="union"
-            className="input"
-            value={federal.union}
-            onChange={(e) => setFederal({ union: e.target.value as UnionAffiliation })}
-          >
-            {UNIONS.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className="max-w-xs">
+        <label htmlFor="dependents" className="label">
+          Number of dependents
+        </label>
+        <select
+          id="dependents"
+          className="input"
+          value={federal.dependents}
+          onChange={(e) =>
+            setFederal({ dependents: Number(e.target.value) as 0 | 1 | 2 | 3 | 4 })
+          }
+        >
+          <option value={0}>0</option>
+          <option value={1}>1</option>
+          <option value={2}>2</option>
+          <option value={3}>3</option>
+          <option value={4}>4+</option>
+        </select>
+      </div>
+
+      <div>
+        <label htmlFor="union" className="label">
+          Union affiliation
+        </label>
+        <select
+          id="union"
+          className="input"
+          value={federal.union}
+          onChange={(e) => {
+            const union = e.target.value as UnionAffiliation;
+            setFederal({
+              union,
+              unionOther: union === "Other" ? federal.unionOther : "",
+            });
+          }}
+        >
+          {unionOptionsFor(federal.union).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {federal.union === "Other" && (
+          <div className="mt-3">
+            <label htmlFor="union-other" className="label">
+              Union name
+            </label>
+            <input
+              id="union-other"
+              type="text"
+              className="input"
+              maxLength={120}
+              placeholder="Enter your union name"
+              value={federal.unionOther}
+              onChange={(e) => setFederal({ unionOther: e.target.value })}
+            />
+          </div>
+        )}
       </div>
 
       {/* Federal status */}

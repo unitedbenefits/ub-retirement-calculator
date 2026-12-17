@@ -59,6 +59,7 @@ interface Props {
   gettingFullMatch: boolean;
   matchTotal: number;
   matchMissed: number;
+  profileFacts?: { label: string; value: string }[];
 }
 
 function fmt(n: number): string {
@@ -77,6 +78,7 @@ function MiniReportDocument({
   gettingFullMatch,
   matchTotal,
   matchMissed,
+  profileFacts,
 }: Props) {
   const { federal, tsp, fegli } = state;
   const tspPct =
@@ -120,6 +122,18 @@ function MiniReportDocument({
             </View>
           </View>
         </View>
+
+        {profileFacts && profileFacts.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Profile summary</Text>
+            {profileFacts.map((fact) => (
+              <View key={fact.label} style={styles.row}>
+                <Text style={styles.label}>{fact.label}</Text>
+                <Text style={styles.value}>{fact.value}</Text>
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* TSP Section */}
         <View style={styles.section}>

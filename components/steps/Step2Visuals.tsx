@@ -5,7 +5,8 @@ import FEGLIAgeBandChart from "@/components/charts/FEGLIAgeBandChart";
 import TSPAllocationDonut from "@/components/charts/TSPAllocationDonut";
 import TSPYearlyBar from "@/components/charts/TSPYearlyBar";
 import { ageFromISO, usd, usdCents } from "@/lib/format";
-import { irsLimitStatus, TSP_FUNDS, tspMoneyBreakdown, type IrsLimitStatus, type TspMoneyBreakdown } from "@/lib/tsp-contributions";
+import { irsLimitStatus, tspMoneyBreakdown, type IrsLimitStatus, type TspMoneyBreakdown } from "@/lib/tsp-contributions";
+import { sumAllocation } from "@/lib/tsp-funds";
 
 interface Props {
   state: WizardState;
@@ -141,7 +142,7 @@ export default function Step2Visuals({ state }: Props) {
   });
   const limit = irsLimitStatus(federal.dob, money.employeeAnnual);
   const age = ageFromISO(federal.dob) ?? 45;
-  const hasFundDollars = TSP_FUNDS.some((fund) => (tsp.fundDollars?.[fund] ?? 0) > 0);
+  const hasFundDollars = sumAllocation(tsp.allocationAmounts) > 0;
   const showMoneyChart = money.salary > 0 || money.employeeAnnual > 0;
 
   return (
@@ -194,7 +195,7 @@ export default function Step2Visuals({ state }: Props) {
       <div>
         <h3 className="font-heading text-base font-semibold text-navy">Fund allocation</h3>
         {hasFundDollars ? (
-          <TSPAllocationDonut fundDollars={tsp.fundDollars} />
+          <TSPAllocationDonut amounts={tsp.allocationAmounts} />
         ) : (
           <p className="mt-2 rounded-lg bg-ivory px-3 py-4 text-sm text-gray-600">
             Enter a dollar amount in any fund and the mix shows up here.

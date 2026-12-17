@@ -23,16 +23,19 @@ create table if not exists public.submissions (
   contact_name            text not null,
   contact_phone           text not null,
   contact_email           text not null,
-  description             text not null default '',
+  description             text not null default '',   -- Client Notes
+  referral_source         text not null default '' check (referral_source in ('', 'Email', 'In-person referral', 'Social media', 'Co-worker', 'Event')),
+  referral_event          text not null default '',   -- set only when referral_source = 'Event'
   advisor_id              uuid references public.advisors(id),
   advisor_name            text not null default '',   -- denormalized for easy reporting
 
   -- Step 1: About you
   dob                     date,
   scd                     date,
-  marital_status          text check (marital_status in ('single','married')),
+  marital_status          text check (marital_status in ('single','married','divorced')),
   dependents              text,                        -- '0'..'3','4+'
-  union_affiliation       text,                        -- AFGE/NTEU/NFFE/AFSCME/None/Other
+  union_affiliation       text,                        -- union code: NALC/AFGE/.../None/Other (AFSCME legacy)
+  union_other             text not null default '',   -- declared name when union_affiliation = 'Other'
   federal_status          text,                        -- yes/no/retired-military
   military_years          numeric not null default 0,
   salary                  numeric not null default 0,
@@ -45,7 +48,8 @@ create table if not exists public.submissions (
   tsp_tax_type            text check (tsp_tax_type in ('roth','traditional','split')),
   tsp_traditional_percent numeric,                     -- 0–100 when tax type is split; otherwise null
   tsp_full_match          boolean,
-  tsp_allocation          text[] not null default '{}',
+  tsp_allocation          text[] not null default '{}', -- fund ids with dollars, or legacy labels
+  tsp_allocation_amounts  jsonb not null default '{}'::jsonb, -- { "C": 25000, "L-2050": 10000 }
   fegli_enrollment        text,                        -- none/basic/basic-a/basic-b/basic-c
   fegli_option_b_multiple int,
   fehb                    boolean,

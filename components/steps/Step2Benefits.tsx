@@ -10,12 +10,12 @@ import type {
 import { fegliAnnualCost } from "@/lib/fegli-rates";
 import { ageFromISO, usd, usdCents } from "@/lib/format";
 import MoneyInput, { LesBadge } from "@/components/ui/MoneyInput";
+import TspAllocationEditor from "@/components/steps/TspAllocationEditor";
 import Slider from "@/components/ui/Slider";
 import Callout from "@/components/ui/Callout";
 import type { WizardState } from "@/components/wizard-state";
 import Step2Visuals from "@/components/steps/Step2Visuals";
 import {
-  allocationFromFundDollars,
   annualKeepingUnchangedPaycheck,
   irsLimitStatus,
   lowerBelowFullMatch,
@@ -26,11 +26,9 @@ import {
   shareFromTraditionalDollars,
   splitAmounts,
   switchContributionMode,
-  TSP_FUNDS,
   tspMoneyBreakdown,
   withContribution,
   type IrsLimitStatus,
-  type TSPFund,
 } from "@/lib/tsp-contributions";
 
 interface Props {
@@ -41,15 +39,6 @@ interface Props {
 }
 
 const MAX_LES_BYTES = 10 * 1024 * 1024;
-
-const FUND_LABELS: Record<TSPFund, string> = {
-  G: "G Fund",
-  F: "F Fund",
-  C: "C Fund",
-  S: "S Fund",
-  I: "I Fund",
-  L: "L Fund",
-};
 
 function IrsLimitNote({ status }: { status: IrsLimitStatus }) {
   if (status.over) {
@@ -142,20 +131,6 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
       return { ...prev, tsp: { ...prev.tsp, fullMatch: money.fullMatch } };
     });
   }, [money.fullMatch, setState, tsp.fullMatch]);
-
-  const setFundDollars = (fund: TSPFund, amount: number) => {
-    setState((prev) => {
-      const fundDollars = { ...prev.tsp.fundDollars, [fund]: amount };
-      return {
-        ...prev,
-        tsp: {
-          ...prev.tsp,
-          fundDollars,
-          allocation: allocationFromFundDollars(fundDollars, prev.tsp.allocation),
-        },
-      };
-    });
-  };
 
   const handleLesFile = async (file: File) => {
     setLesError(null);
@@ -570,24 +545,11 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
           )}
         </div>
 
-        <div>
-          <span className="label">TSP fund dollars (optional)</span>
-          <p className="mb-3 text-sm text-gray-600">
-            Enter what you hold in each fund. The chart uses any amount above zero.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {TSP_FUNDS.map((fund) => (
-              <MoneyInput
-                key={fund}
-                id={`fund-${fund}`}
-                label={FUND_LABELS[fund]}
-                value={tsp.fundDollars?.[fund] ?? 0}
-                onChange={(v) => setFundDollars(fund, v)}
-                placeholder="0"
-              />
-            ))}
-          </div>
-        </div>
+        <TspAllocationEditor
+          amounts={tsp.allocationAmounts}
+          balance={tsp.balance}
+          onAmounts={(next) => setTsp(next)}
+        />
       </fieldset>
     </div>
 

@@ -48,7 +48,7 @@ export interface AssetsState {
 
 /* ---------- Step 1: About you ---------- */
 
-export type MaritalStatus = "single" | "married";
+export type MaritalStatus = "single" | "married" | "divorced";
 export type FederalStatus = "yes" | "no" | "retired-military";
 
 export interface AboutState {
