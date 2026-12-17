@@ -145,6 +145,7 @@ export default function MiniReportDashboard({ state, onContinueToFull, onStartOv
             matchTotal={matchTotal}
             matchMissed={matchMissed}
             profileFacts={facts}
+            clientName={intake?.name ?? ""}
           />
         </div>
       </div>
