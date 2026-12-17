@@ -50,14 +50,24 @@ export interface TSPProfile {
   contributionMode: TSPContributionMode;
   /**
    * If mode = "percent": percent of salary (e.g. 5 means 5%).
-   * If mode = "dollar": annual dollar contribution.
+   * If mode = "dollar": annual dollar contribution (per-paycheck entry is converted × 26).
    */
   contributionValue: number;
   taxType: TSPTaxType;
-  /** Whether the user reports contributing ≥5% for the full agency match. */
+  /**
+   * When taxType is "split", percent of the employee contribution that is
+   * Traditional (0–100). Roth is the remainder. Ignored otherwise. Default 50.
+   */
+  traditionalShare?: number;
+  /**
+   * Derived from the contribution (≥5% of salary earns the full agency match).
+   * Dollar mode must not leave this stale relative to the report.
+   */
   fullMatch: boolean;
-  /** Fund allocation labels, e.g. ["C", "S", "L2050"]. Optional risk note only. */
+  /** Fund allocation labels, e.g. ["C", "S", "L"]. Optional risk note only. */
   allocation: string[];
+  /** Dollar amount currently invested in each TSP fund. Zeros are omitted from the chart. */
+  fundDollars?: Partial<Record<"G" | "F" | "C" | "S" | "I" | "L", number>>;
 }
 
 export type FEGLIEnrollment =

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseConfigured, supabaseRest } from "@/lib/supabase-server";
+import { submissionTspFields, TSP_FUNDS } from "@/lib/tsp-contributions";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,16 @@ function str(v: unknown, max = 500): string {
 
 function num(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/** Prefer funds the participant actually put dollars into; otherwise keep saved labels. */
+function tspAllocation(tsp: { fundDollars?: unknown; allocation?: unknown }): string[] {
+  const dollars = tsp.fundDollars;
+  if (dollars && typeof dollars === "object") {
+    const funded = TSP_FUNDS.filter((fund) => num((dollars as Record<string, unknown>)[fund]) > 0);
+    if (funded.length > 0) return funded;
+  }
+  return Array.isArray(tsp.allocation) ? tsp.allocation.map((a: unknown) => str(a, 20)).filter(Boolean) : [];
 }
 
 export async function POST(req: Request) {
@@ -90,13 +101,15 @@ export async function POST(req: Request) {
       ? federal.system
       : "FERS",
     tsp_balance: num(tsp.balance),
-    tsp_contribution_mode: tsp.contributionMode === "dollar" ? "dollar" : "percent",
-    tsp_contribution_value: num(tsp.contributionValue),
-    tsp_tax_type: ["roth", "traditional", "split"].includes(tsp.taxType)
-      ? tsp.taxType
-      : "traditional",
-    tsp_full_match: Boolean(tsp.fullMatch),
-    tsp_allocation: Array.isArray(tsp.allocation) ? tsp.allocation.map((a: unknown) => str(a, 20)) : [],
+    ...submissionTspFields({
+      salary: num(federal.salary),
+      contributionMode: tsp.contributionMode,
+      contributionValue: num(tsp.contributionValue),
+      taxType: tsp.taxType,
+      traditionalShare: tsp.traditionalShare,
+      fullMatch: tsp.fullMatch,
+    }),
+    tsp_allocation: tspAllocation(tsp),
     fegli_enrollment: str(fegli.enrollment, 20),
     fegli_option_b_multiple: num(fegli.optionBMultiple) || null,
     fehb: Boolean(state.fehb),

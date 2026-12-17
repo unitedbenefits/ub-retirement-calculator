@@ -12,6 +12,7 @@ import type {
   OutsideAccounts,
   TSPProfile,
 } from "@/types/federal";
+import { normalizeTraditionalShare, TSP_FUNDS, type TSPFund } from "@/lib/tsp-contributions";
 
 export interface UIAssumptions {
   /** Assumed TSP / outside investment annual return, decimal (default 0.06). */
@@ -70,8 +71,10 @@ export const DEFAULT_STATE: WizardState = {
     contributionMode: "percent",
     contributionValue: 5,
     taxType: "traditional",
+    traditionalShare: 50,
     fullMatch: true,
     allocation: [],
+    fundDollars: {},
   },
   fegli: {
     enrollment: "basic",
@@ -105,6 +108,24 @@ export const DEFAULT_STATE: WizardState = {
   },
 };
 
+/** Drop invalid fund dollars and clamp a split share saved by an older session. */
+function sanitizeTsp(tsp: TSPProfile): TSPProfile {
+  const raw = tsp.fundDollars ?? {};
+  const fundDollars: Partial<Record<TSPFund, number>> = {};
+  for (const fund of TSP_FUNDS) {
+    const amount = raw[fund];
+    if (typeof amount === "number" && Number.isFinite(amount) && amount > 0) {
+      fundDollars[fund] = amount;
+    }
+  }
+  return {
+    ...tsp,
+    traditionalShare: normalizeTraditionalShare(tsp.traditionalShare),
+    fundDollars,
+    allocation: Array.isArray(tsp.allocation) ? tsp.allocation.filter((f) => typeof f === "string") : [],
+  };
+}
+
 /** Deep-merge a stored (possibly older-shape) state over the defaults. */
 export function loadState(): WizardState {
   if (typeof window === "undefined") return DEFAULT_STATE;
@@ -116,7 +137,7 @@ export function loadState(): WizardState {
       ...DEFAULT_STATE,
       ...parsed,
       federal: { ...DEFAULT_STATE.federal, ...parsed.federal },
-      tsp: { ...DEFAULT_STATE.tsp, ...parsed.tsp },
+      tsp: sanitizeTsp({ ...DEFAULT_STATE.tsp, ...parsed.tsp }),
       fegli: { ...DEFAULT_STATE.fegli, ...parsed.fegli },
       goals: { ...DEFAULT_STATE.goals, ...parsed.goals },
       outside: { ...DEFAULT_STATE.outside, ...parsed.outside },

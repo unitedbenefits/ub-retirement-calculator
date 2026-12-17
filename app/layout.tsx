@@ -33,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${playfair.variable} ${openSans.variable}`}>
       <body className="flex min-h-screen flex-col">
         <header className="bg-white shadow-sm">
-          <div className="mx-auto flex max-w-4xl items-center gap-4 px-4 py-4 sm:px-6">
+          <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-4 sm:px-6">
             <Image
               src="/images/ub-logo.webp"
               alt="United Benefits"
@@ -48,10 +48,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
 
         <footer className="bg-navy text-white">
-          <div className="mx-auto max-w-4xl px-4 py-6 text-sm sm:px-6">
+          <div className="mx-auto max-w-6xl px-4 py-6 text-sm sm:px-6">
             <p className="font-semibold">© 2026 United Benefits</p>
             <p className="mt-1 text-white/80">
               This calculator is for educational purposes only and does not constitute financial,
