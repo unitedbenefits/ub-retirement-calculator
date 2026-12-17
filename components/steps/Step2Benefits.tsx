@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   FEGLIEnrollment,
   LESParseResult,
@@ -8,12 +8,28 @@ import type {
   TSPTaxType,
 } from "@/types/federal";
 import { fegliAnnualCost } from "@/lib/fegli-rates";
-import { ageFromISO, usdCents } from "@/lib/format";
+import { ageFromISO, usd, usdCents } from "@/lib/format";
 import MoneyInput, { LesBadge } from "@/components/ui/MoneyInput";
 import TspAllocationEditor from "@/components/steps/TspAllocationEditor";
 import Slider from "@/components/ui/Slider";
 import Callout from "@/components/ui/Callout";
 import type { WizardState } from "@/components/wizard-state";
+import Step2Visuals from "@/components/steps/Step2Visuals";
+import {
+  annualKeepingUnchangedPaycheck,
+  irsLimitStatus,
+  lowerBelowFullMatch,
+  PAY_PERIODS_PER_YEAR,
+  perPaycheckFromAnnual,
+  raiseToFullMatch,
+  shareFromRothDollars,
+  shareFromTraditionalDollars,
+  splitAmounts,
+  switchContributionMode,
+  tspMoneyBreakdown,
+  withContribution,
+  type IrsLimitStatus,
+} from "@/lib/tsp-contributions";
 
 interface Props {
   state: WizardState;
@@ -23,6 +39,54 @@ interface Props {
 }
 
 const MAX_LES_BYTES = 10 * 1024 * 1024;
+
+function IrsLimitNote({ status }: { status: IrsLimitStatus }) {
+  if (status.over) {
+    const ageNote =
+      status.tier === "super"
+        ? " for ages 60–63"
+        : status.tier === "standard"
+          ? " for your age, including catch-up"
+          : "";
+    return (
+      <Callout variant="alert" title="Over the 2026 IRS limit">
+        This is {usd(status.overBy)} over the {usd(status.limit)} elective deferral limit{ageNote}.
+        Agency contributions don't count toward this limit.
+        {status.age === null &&
+          " Add your date of birth on the previous step to see if catch-up room applies."}
+      </Callout>
+    );
+  }
+
+  if (status.unusedCatchUp > 0 && status.age !== null) {
+    const who =
+      status.tier === "super"
+        ? "ages 60–63 (the SECURE 2.0 super catch-up)"
+        : "age 50 or older";
+    return (
+      <Callout variant="info" title="Catch-up room still open">
+        You can still contribute {usd(status.remaining)} this year, including{" "}
+        {usd(status.unusedCatchUp)} of catch-up room for {who}. The {status.taxYear} limit at your
+        age is {usd(status.limit)}.
+      </Callout>
+    );
+  }
+
+  if (status.remaining === 0) {
+    return (
+      <p className="text-sm text-gray-600">
+        You're at the {status.taxYear} IRS elective deferral limit of {usd(status.limit)}.
+      </p>
+    );
+  }
+
+  return (
+    <p className="text-sm text-gray-600">
+      {usd(status.remaining)} of room left under the {status.taxYear} limit of {usd(status.limit)}.
+      {status.age === null && " Add your date of birth to check age 50+ catch-up room."}
+    </p>
+  );
+}
 
 const FEGLI_OPTIONS: { value: FEGLIEnrollment; label: string }[] = [
   { value: "none", label: "None" },
@@ -47,6 +111,26 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
 
   const age = ageFromISO(federal.dob) ?? 45;
   const fegliPremium = fegliAnnualCost(fegli, age, federal.salary);
+  const money = tspMoneyBreakdown({
+    salary: federal.salary,
+    contributionMode: tsp.contributionMode,
+    contributionValue: tsp.contributionValue,
+  });
+  const limit = irsLimitStatus(federal.dob, money.employeeAnnual);
+  const split = splitAmounts(money.employeeAnnual, tsp.traditionalShare ?? 50);
+  const percentMax = Math.min(
+    100,
+    Math.max(15, tsp.contributionMode === "percent" ? Math.ceil(tsp.contributionValue) : 15)
+  );
+
+  // Salary edits on step 1 can leave the stored Yes/No flag behind the dollars.
+  useEffect(() => {
+    if (tsp.fullMatch === money.fullMatch) return;
+    setState((prev) => {
+      if (prev.tsp.fullMatch === money.fullMatch) return prev;
+      return { ...prev, tsp: { ...prev.tsp, fullMatch: money.fullMatch } };
+    });
+  }, [money.fullMatch, setState, tsp.fullMatch]);
 
   const handleLesFile = async (file: File) => {
     setLesError(null);
@@ -85,28 +169,29 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
 
       setState((prev) => {
         const next = { ...prev, lesAutofill: { ...prev.lesAutofill } };
+        const biweekly = !parsed.payPeriod || /bi-?week/i.test(parsed.payPeriod);
         // Salary: gross per period × 26 if biweekly (default assumption).
         if (parsed.grossPay && parsed.grossPay > 0) {
-          const biweekly = !parsed.payPeriod || /bi-?week/i.test(parsed.payPeriod);
-          const annual = Math.round(parsed.grossPay * (biweekly ? 26 : 12));
+          const annual = Math.round(parsed.grossPay * (biweekly ? PAY_PERIODS_PER_YEAR : 12));
           next.federal = { ...prev.federal, salary: annual };
           next.lesAutofill.salary = true;
         }
-        // TSP contribution
+        const salaryForMatch = next.federal.salary;
+        // TSP contribution. Dollar amounts on an LES are per pay period.
         if (parsed.tspContribution && parsed.tspContribution > 0) {
           if (parsed.tspContributionType === "percent") {
             next.tsp = {
               ...prev.tsp,
-              contributionMode: "percent",
-              contributionValue: parsed.tspContribution,
-              fullMatch: parsed.tspContribution >= 5,
+              ...withContribution("percent", parsed.tspContribution, salaryForMatch),
             };
           } else {
-            // dollar per pay period → annual
             next.tsp = {
               ...prev.tsp,
-              contributionMode: "dollar",
-              contributionValue: Math.round(parsed.tspContribution * 26),
+              ...withContribution(
+                "dollar",
+                parsed.tspContribution * PAY_PERIODS_PER_YEAR,
+                salaryForMatch
+              ),
             };
           }
           next.lesAutofill.tsp = true;
@@ -134,7 +219,8 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
   };
 
   return (
-    <div className="card space-y-8">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-start">
+    <div className="card min-w-0 space-y-8 lg:col-start-1">
       <div>
         <h2 className="text-2xl font-bold">Your federal benefits</h2>
         <p className="mt-1 text-gray-600">
@@ -278,7 +364,7 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
               type="button"
               className={`pill flex-1 ${tsp.contributionMode === "percent" ? "pill-active" : ""}`}
               aria-pressed={tsp.contributionMode === "percent"}
-              onClick={() => setTsp({ contributionMode: "percent", contributionValue: 5 })}
+              onClick={() => setTsp(switchContributionMode(tsp, "percent", federal.salary))}
             >
               % of salary
             </button>
@@ -286,30 +372,70 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
               type="button"
               className={`pill flex-1 ${tsp.contributionMode === "dollar" ? "pill-active" : ""}`}
               aria-pressed={tsp.contributionMode === "dollar"}
-              onClick={() => setTsp({ contributionMode: "dollar", contributionValue: 0 })}
+              onClick={() => setTsp(switchContributionMode(tsp, "dollar", federal.salary))}
             >
-              Flat dollar amount
+              Dollar amount
             </button>
           </div>
           {tsp.contributionMode === "percent" ? (
-            <Slider
-              label="Contribution (% of salary)"
-              value={tsp.contributionValue}
-              min={0}
-              max={15}
-              step={1}
-              format={(v) => `${v}%`}
-              onChange={(v) => setTsp({ contributionValue: v, fullMatch: v >= 5 })}
-            />
+            <>
+              <Slider
+                label="Contribution (% of salary)"
+                value={Math.min(percentMax, tsp.contributionValue)}
+                min={0}
+                max={percentMax}
+                step={0.1}
+                format={(v) => {
+                  const rounded = Math.round(v * 10) / 10;
+                  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
+                }}
+                onChange={(v) => setTsp(withContribution("percent", v, federal.salary))}
+              />
+              <p className="mt-2 text-sm text-gray-600">
+                {federal.salary > 0 ? (
+                  <>
+                    That&apos;s <strong className="text-navy">{usd(money.employeeAnnual)}</strong> a year, or{" "}
+                    <strong className="text-navy">{usdCents(money.employeePerPaycheck)}</strong> per paycheck
+                    (26 pay periods — the same figure on your LES).
+                  </>
+                ) : (
+                  "Enter your salary on the previous step to see the yearly and per-paycheck amounts."
+                )}
+              </p>
+            </>
           ) : (
-            <MoneyInput
-              label="Annual TSP contribution"
-              value={tsp.contributionValue}
-              onChange={(v) => setTsp({ contributionValue: v })}
-              placeholder="4,000"
-              lesBadge={state.lesAutofill.tsp}
-            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <MoneyInput
+                id="tsp-annual"
+                label="Yearly contribution"
+                value={tsp.contributionValue}
+                onChange={(v) => setTsp(withContribution("dollar", v, federal.salary))}
+                placeholder="5,200.00"
+                fractionDigits={2}
+                lesBadge={state.lesAutofill.tsp}
+              />
+              <MoneyInput
+                id="tsp-paycheck"
+                label="Per paycheck"
+                value={perPaycheckFromAnnual(tsp.contributionValue)}
+                onChange={(v) =>
+                  setTsp(
+                    withContribution(
+                      "dollar",
+                      annualKeepingUnchangedPaycheck(tsp.contributionValue, v),
+                      federal.salary
+                    )
+                  )
+                }
+                placeholder="200.00"
+                fractionDigits={2}
+                note="26 pay periods. Matches a biweekly LES."
+              />
+            </div>
           )}
+          <div className="mt-3">
+            <IrsLimitNote status={limit} />
+          </div>
         </div>
 
         <div>
@@ -320,12 +446,60 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
             id="tsp-tax"
             className="input"
             value={tsp.taxType}
-            onChange={(e) => setTsp({ taxType: e.target.value as TSPTaxType })}
+            onChange={(e) => {
+              const taxType = e.target.value as TSPTaxType;
+              setTsp({
+                taxType,
+                traditionalShare: tsp.traditionalShare ?? 50,
+              });
+            }}
           >
             <option value="traditional">Traditional</option>
             <option value="roth">Roth</option>
             <option value="split">Split (both)</option>
           </select>
+          {tsp.taxType === "split" && (
+            <div className="mt-3 space-y-4 rounded-lg border border-gray-200 bg-ivory p-4">
+              <Slider
+                label="Traditional share"
+                value={split.traditionalShare}
+                min={0}
+                max={100}
+                step={1}
+                format={(v) => `${Math.round(v)}% Traditional`}
+                onChange={(v) => setTsp({ traditionalShare: v })}
+                note={`Roth is the rest (${Math.round(100 - split.traditionalShare)}%). The two sides always add up to your yearly contribution.`}
+              />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <MoneyInput
+                  id="tsp-traditional"
+                  label="Traditional"
+                  value={split.traditional}
+                  fractionDigits={2}
+                  onChange={(v) =>
+                    setTsp({
+                      traditionalShare: shareFromTraditionalDollars(money.employeeAnnual, v),
+                    })
+                  }
+                  note={money.employeeAnnual > 0 ? "Dollars per year" : "Enter a contribution to split dollars"}
+                />
+                <MoneyInput
+                  id="tsp-roth"
+                  label="Roth"
+                  value={split.roth}
+                  fractionDigits={2}
+                  onChange={(v) =>
+                    setTsp({ traditionalShare: shareFromRothDollars(money.employeeAnnual, v) })
+                  }
+                  note="Dollars per year"
+                />
+              </div>
+              <p className="text-sm font-semibold text-navy">
+                {usdCents(split.traditional)} Traditional + {usdCents(split.roth)} Roth ={" "}
+                {usdCents(money.employeeAnnual)} / year
+              </p>
+            </div>
+          )}
         </div>
 
         <div>
@@ -337,19 +511,35 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
               <button
                 key={String(v)}
                 type="button"
-                className={`pill flex-1 ${tsp.fullMatch === v ? "pill-active" : ""}`}
-                aria-pressed={tsp.fullMatch === v}
-                onClick={() => setTsp({ fullMatch: v })}
+                className={`pill flex-1 ${money.fullMatch === v ? "pill-active" : ""}`}
+                aria-pressed={money.fullMatch === v}
+                onClick={() => {
+                  if (v === money.fullMatch) return;
+                  setTsp(
+                    v
+                      ? raiseToFullMatch(tsp.contributionMode, federal.salary)
+                      : lowerBelowFullMatch(tsp.contributionMode, federal.salary)
+                  );
+                }}
               >
                 {v ? "Yes" : "No"}
               </button>
             ))}
           </div>
-          {!tsp.fullMatch && (
+          <p className="mt-2 text-sm text-gray-600">
+            This follows your contribution, in percent or dollars. Yes sets it to 5% of salary. No sets it to 4%.
+          </p>
+          {!money.fullMatch && (
             <div className="mt-3">
               <Callout variant="warning" title="You may be leaving free money on the table.">
-                Agency matches up to 5% automatically (1% automatic + 4% matching). Not matching =
-                we&apos;ll add the missing match to your gap analysis.
+                {federal.salary > 0 ? (
+                  <>
+                    The agency contributes 1% automatically and matches up to another 4%. You&apos;re missing{" "}
+                    {usd(money.missedAnnual)} a year ({usdCents(money.missedPerPaycheck)} per paycheck).
+                  </>
+                ) : (
+                  "The agency contributes 1% automatically and matches up to another 4% when you contribute 5%."
+                )}
               </Callout>
             </div>
           )}
@@ -361,7 +551,13 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
           onAmounts={(next) => setTsp(next)}
         />
       </fieldset>
+    </div>
 
+    <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+      <Step2Visuals state={state} />
+    </div>
+
+    <div className="card min-w-0 space-y-8 lg:col-start-1">
       {/* FEGLI */}
       <fieldset className="space-y-5">
         <legend className="font-heading text-lg font-semibold text-navy">
@@ -488,6 +684,7 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
           Next: Retirement goals →
         </button>
       </div>
+    </div>
     </div>
   );
 }

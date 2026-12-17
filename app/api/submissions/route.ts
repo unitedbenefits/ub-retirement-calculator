@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { applyReferralSource } from "@/lib/intake";
 import { supabaseConfigured, supabaseRest } from "@/lib/supabase-server";
+import { submissionTspFields } from "@/lib/tsp-contributions";
 import { allocationLabels, normalizeAllocationAmounts } from "@/lib/tsp-funds";
 
 export const runtime = "nodejs";
@@ -107,12 +108,14 @@ export async function POST(req: Request) {
       ? federal.system
       : "FERS",
     tsp_balance: num(tsp.balance),
-    tsp_contribution_mode: tsp.contributionMode === "dollar" ? "dollar" : "percent",
-    tsp_contribution_value: num(tsp.contributionValue),
-    tsp_tax_type: ["roth", "traditional", "split"].includes(tsp.taxType)
-      ? tsp.taxType
-      : "traditional",
-    tsp_full_match: Boolean(tsp.fullMatch),
+    ...submissionTspFields({
+      salary: num(federal.salary),
+      contributionMode: tsp.contributionMode,
+      contributionValue: num(tsp.contributionValue),
+      taxType: tsp.taxType,
+      traditionalShare: tsp.traditionalShare,
+      fullMatch: tsp.fullMatch,
+    }),
     tsp_allocation: allocationLabels(allocationAmounts, tsp.allocation),
     tsp_allocation_amounts: allocationAmounts,
     fegli_enrollment: str(fegli.enrollment, 20),

@@ -46,6 +46,7 @@ create table if not exists public.submissions (
   tsp_contribution_mode   text check (tsp_contribution_mode in ('percent','dollar')),
   tsp_contribution_value  numeric not null default 0,
   tsp_tax_type            text check (tsp_tax_type in ('roth','traditional','split')),
+  tsp_traditional_percent numeric,                     -- 0–100 when tax type is split; otherwise null
   tsp_full_match          boolean,
   tsp_allocation          text[] not null default '{}', -- fund ids with dollars, or legacy labels
   tsp_allocation_amounts  jsonb not null default '{}'::jsonb, -- { "C": 25000, "L-2050": 10000 }

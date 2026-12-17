@@ -14,6 +14,8 @@ export interface MoneyInputProps {
   error?: string;
   min?: number;
   id?: string;
+  /** Show cents (2) for per-paycheck and split amounts. Default 0 keeps whole dollars. */
+  fractionDigits?: number;
 }
 
 /** Gold pill used for LES auto-fill provenance. */
@@ -39,16 +41,27 @@ export default function MoneyInput({
   error,
   min = 0,
   id,
+  fractionDigits = 0,
 }: MoneyInputProps) {
   const autoId = useId();
   const inputId = id ?? autoId;
   const [focused, setFocused] = useState(false);
-  const [text, setText] = useState(value ? formatThousands(value) : "");
+  const formatValue = (n: number) => {
+    if (!n) return "";
+    if (fractionDigits <= 0) return formatThousands(n);
+    return n.toLocaleString("en-US", {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    });
+  };
+  const [text, setText] = useState(formatValue(value));
 
   // Sync external value changes (e.g. LES auto-fill) while not editing.
   useEffect(() => {
-    if (!focused) setText(value ? formatThousands(value) : "");
-  }, [value, focused]);
+    if (!focused) setText(formatValue(value));
+    // formatValue is recreated each render; fractionDigits is the input that changes formatting.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, focused, fractionDigits]);
 
   return (
     <div>
@@ -76,13 +89,17 @@ export default function MoneyInput({
           value={text}
           onFocus={() => {
             setFocused(true);
-            setText(value ? String(value) : "");
+            if (!value) {
+              setText("");
+              return;
+            }
+            setText(fractionDigits > 0 ? value.toFixed(fractionDigits) : String(value));
           }}
           onBlur={() => {
             setFocused(false);
             const n = Math.max(min, parseMoney(text));
             onChange(n);
-            setText(n ? formatThousands(n) : "");
+            setText(formatValue(n));
           }}
           onChange={(e) => {
             setText(e.target.value);

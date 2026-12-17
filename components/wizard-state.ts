@@ -19,6 +19,7 @@ import type {
   OutsideAccounts,
   TSPProfile,
 } from "@/types/federal";
+import { normalizeTraditionalShare } from "@/lib/tsp-contributions";
 
 export interface UIAssumptions {
   /** Assumed TSP / outside investment annual return, decimal (default 0.06). */
@@ -83,6 +84,7 @@ export const DEFAULT_STATE: WizardState = {
     contributionMode: "percent",
     contributionValue: 5,
     taxType: "traditional",
+    traditionalShare: 50,
     fullMatch: true,
     allocationAmounts: {},
     allocation: [],
@@ -146,10 +148,16 @@ export function loadState(): WizardState {
       tsp: {
         ...DEFAULT_STATE.tsp,
         ...parsed.tsp,
+        traditionalShare: normalizeTraditionalShare(
+          parsed.tsp?.traditionalShare ?? DEFAULT_STATE.tsp.traditionalShare
+        ),
         allocation: Array.isArray(parsed.tsp?.allocation)
           ? parsed.tsp.allocation.filter((item): item is string => typeof item === "string")
           : [],
-        allocationAmounts: normalizeAllocationAmounts(parsed.tsp?.allocationAmounts),
+        allocationAmounts: normalizeAllocationAmounts(
+          parsed.tsp?.allocationAmounts ??
+            (parsed.tsp as { fundDollars?: unknown } | undefined)?.fundDollars
+        ),
       },
       fegli: { ...DEFAULT_STATE.fegli, ...parsed.fegli },
       goals: { ...DEFAULT_STATE.goals, ...parsed.goals },
