@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { applyReferralSource } from "@/lib/intake";
 import { supabaseConfigured, supabaseRest } from "@/lib/supabase-server";
+import { allocationLabels, normalizeAllocationAmounts } from "@/lib/tsp-funds";
 
 export const runtime = "nodejs";
 
@@ -17,7 +19,10 @@ interface IntakeInfo {
   name?: string;
   phone?: string;
   email?: string;
+  /** Client Notes. Key remains `description`. */
   description?: string;
+  referralSource?: string;
+  referralEvent?: string;
 }
 
 function str(v: unknown, max = 500): string {
@@ -68,20 +73,32 @@ export async function POST(req: Request) {
     // non-fatal
   }
 
+  const referral = applyReferralSource(
+    typeof intake.referralSource === "string" ? intake.referralSource : "",
+    typeof intake.referralEvent === "string" ? intake.referralEvent : ""
+  );
+  const maritalStatus = ["single", "married", "divorced"].includes(federal.maritalStatus)
+    ? federal.maritalStatus
+    : "single";
+  const allocationAmounts = normalizeAllocationAmounts(tsp.allocationAmounts);
+
   const row = {
     filler_type: fillerType,
     contact_name: contactName,
     contact_phone: contactPhone,
     contact_email: contactEmail,
     description: str(intake.description, 500),
+    referral_source: referral.referralSource,
+    referral_event: str(referral.referralEvent, 200),
     advisor_id: advisorId,
     advisor_name: advisorName,
 
     dob: str(federal.dob, 10) || null,
     scd: str(federal.scd, 10) || null,
-    marital_status: federal.maritalStatus === "married" ? "married" : "single",
+    marital_status: maritalStatus,
     dependents: String(federal.dependents ?? "0"),
     union_affiliation: str(federal.union, 40),
+    union_other: federal.union === "Other" ? str(federal.unionOther, 120) : "",
     federal_status: str(federal.federalStatus, 40),
     military_years: num(federal.militaryYears),
     salary: num(federal.salary),
@@ -96,7 +113,8 @@ export async function POST(req: Request) {
       ? tsp.taxType
       : "traditional",
     tsp_full_match: Boolean(tsp.fullMatch),
-    tsp_allocation: Array.isArray(tsp.allocation) ? tsp.allocation.map((a: unknown) => str(a, 20)) : [],
+    tsp_allocation: allocationLabels(allocationAmounts, tsp.allocation),
+    tsp_allocation_amounts: allocationAmounts,
     fegli_enrollment: str(fegli.enrollment, 20),
     fegli_option_b_multiple: num(fegli.optionBMultiple) || null,
     fehb: Boolean(state.fehb),

@@ -12,17 +12,53 @@
 
 export type RetirementSystem = "FERS" | "CSRS" | "FERS-RAE";
 
-export type MaritalStatus = "single" | "married";
+export type MaritalStatus = "single" | "married" | "divorced";
 
 export type FederalStatus = "yes" | "no" | "retired-military";
 
+/**
+ * Union codes stored on the profile. The selectable list is the 15 largest
+ * primarily federal/postal unions, plus None and Other. AFSCME remains so
+ * sessions saved before that list changed still load.
+ */
 export type UnionAffiliation =
-  | "AFGE"
-  | "NTEU"
-  | "NFFE"
-  | "AFSCME"
   | "None"
-  | "Other";
+  | "NALC"
+  | "AFGE"
+  | "APWU"
+  | "NRLCA"
+  | "NPMHU"
+  | "NTEU"
+  | "IFPTE"
+  | "NAGE"
+  | "NATCA"
+  | "AFSA"
+  | "NFFE"
+  | "PASS"
+  | "POPA"
+  | "NWSEO"
+  | "NAAE"
+  | "Other"
+  | "AFSCME";
+
+/** Individual TSP funds plus the active Lifecycle (L) Funds. */
+export type TspFundId =
+  | "G"
+  | "F"
+  | "C"
+  | "S"
+  | "I"
+  | "L-Income"
+  | "L-2030"
+  | "L-2035"
+  | "L-2040"
+  | "L-2045"
+  | "L-2050"
+  | "L-2055"
+  | "L-2060"
+  | "L-2065"
+  | "L-2070"
+  | "L-2075";
 
 export interface FederalProfile {
   /** Date of birth — ISO date string, e.g. "1985-06-15". */
@@ -33,6 +69,8 @@ export interface FederalProfile {
   /** Number of dependents, 0–4 (4 means "4+"). */
   dependents: 0 | 1 | 2 | 3 | 4;
   union: UnionAffiliation;
+  /** Free-text union name when `union` is "Other". Empty otherwise. */
+  unionOther: string;
   federalStatus: FederalStatus;
   /** Prior military service years (creditable toward FERS if deposit made). */
   militaryYears: number;
@@ -56,7 +94,15 @@ export interface TSPProfile {
   taxType: TSPTaxType;
   /** Whether the user reports contributing ≥5% for the full agency match. */
   fullMatch: boolean;
-  /** Fund allocation labels, e.g. ["C", "S", "L2050"]. Optional risk note only. */
+  /**
+   * Dollars invested in each fund. Percentages are derived from these amounts.
+   * Missing or zero means the user has not put money in that fund.
+   */
+  allocationAmounts: Partial<Record<TspFundId, number>>;
+  /**
+   * Fund ids with a positive dollar amount. Older sessions may still hold
+   * plain labels such as "C" or "L" from the checkbox UI.
+   */
   allocation: string[];
 }
 

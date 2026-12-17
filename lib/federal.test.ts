@@ -37,6 +37,7 @@ import {
 } from "@/lib/tsp-projections";
 import { computeIncomeBreakdown, age57Snapshot } from "@/lib/gap-analysis";
 import { buildMockGapNarrative } from "@/lib/gap-narrative-mock";
+import { includesCurrentSpouseBenefits } from "@/lib/marital";
 import type { GapAnalysisInputs } from "@/types/federal";
 
 // ---------------------------------------------------------------------------
@@ -370,6 +371,7 @@ function baseInputs(overrides: Partial<GapAnalysisInputs> = {}): GapAnalysisInpu
       maritalStatus: "single",
       dependents: 0,
       union: "None",
+      unionOther: "",
       federalStatus: "yes",
       militaryYears: 0,
       salary: 90_000,
@@ -381,6 +383,7 @@ function baseInputs(overrides: Partial<GapAnalysisInputs> = {}): GapAnalysisInpu
       contributionValue: 5,
       taxType: "traditional",
       fullMatch: true,
+      allocationAmounts: {},
       allocation: ["C", "S"],
     },
     goals: {
@@ -470,6 +473,27 @@ describe("computeIncomeBreakdown", () => {
     };
     const b = computeIncomeBreakdown(inputs);
     expect(b.outsideMonthly).toBeGreaterThan(1_300); // pension + spouse + savings drawdown
+  });
+
+  it("divorced status does not count spouse income or a current-spouse survivor benefit", () => {
+    const inputs = baseInputs();
+    inputs.federal.maritalStatus = "divorced";
+    inputs.outside = {
+      additionalSavings: 0,
+      monthlySavingsOutside: 0,
+      spouseMonthlyIncome: 2_000,
+      priorPensionMonthly: 0,
+      hasRothIRA: false,
+    };
+    expect(includesCurrentSpouseBenefits("divorced")).toBe(false);
+    expect(includesCurrentSpouseBenefits("single")).toBe(false);
+    expect(includesCurrentSpouseBenefits("married")).toBe(true);
+    const divorced = computeIncomeBreakdown(inputs);
+    expect(divorced.outsideMonthly).toBe(0);
+
+    inputs.federal.maritalStatus = "married";
+    const married = computeIncomeBreakdown(inputs);
+    expect(married.outsideMonthly).toBeCloseTo(2_000, 6);
   });
 
   it("higher retirement age shrinks the gap (work-longer lever)", () => {

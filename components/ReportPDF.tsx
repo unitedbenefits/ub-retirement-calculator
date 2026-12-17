@@ -167,6 +167,8 @@ export interface ReportPDFProps {
   fersDisabilityYear1: number;
   fersDisabilityAfter: number;
   missedMatchAnnual: number;
+  /** Marital status, union, client notes, referral, and TSP dollar allocation. */
+  profileFacts?: { label: string; value: string }[];
 }
 
 export default function ReportPDF(props: ReportPDFProps) {
@@ -209,6 +211,20 @@ export default function ReportPDF(props: ReportPDFProps) {
             : ""}{" "}
           • {dateStr}
         </Text>
+
+        {props.profileFacts && props.profileFacts.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Profile summary</Text>
+            {props.profileFacts.map((fact) => (
+              <View key={fact.label} style={styles.incomeRow}>
+                <Text style={{ fontSize: 10, color: GRAY, maxWidth: "46%" }}>{fact.label}</Text>
+                <Text style={{ fontSize: 10, fontFamily: "Helvetica-Bold", color: NAVY, maxWidth: "52%", textAlign: "right" }}>
+                  {fact.value}
+                </Text>
+              </View>
+            ))}
+          </>
+        )}
 
         <Text style={styles.sectionTitle}>A. Your retirement eligibility</Text>
         <View style={styles.row3}>

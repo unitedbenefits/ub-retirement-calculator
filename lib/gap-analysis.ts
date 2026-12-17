@@ -24,6 +24,7 @@ import {
   SS_FRA,
   yearsOfService,
 } from "@/lib/fers-calculations";
+import { includesCurrentSpouseBenefits } from "@/lib/marital";
 import { projectTSP, tspMonthlyIncome } from "@/lib/tsp-projections";
 
 function ssStartAgeToNumber(startAge: SSStartAge): number {
@@ -115,7 +116,8 @@ export function computeIncomeBreakdown(inputs: GapAnalysisInputs): IncomeBreakdo
   const tspMonthly = tspMonthlyIncome(tspBalanceAtRetirement, withdrawalRate);
 
   // Outside accounts: 4% (withdrawalRate) on FV of additional savings +
-  // outside monthly savings, plus prior pension and spouse income.
+  // outside monthly savings, plus prior pension. Spouse income is included
+  // only for a current spouse — divorced is not treated as married.
   const outsideFV = fvOutside(
     outside.additionalSavings,
     outside.monthlySavingsOutside,
@@ -125,7 +127,7 @@ export function computeIncomeBreakdown(inputs: GapAnalysisInputs): IncomeBreakdo
   const outsideMonthly =
     (outsideFV * withdrawalRate) / 12 +
     (outside.priorPensionMonthly || 0) +
-    (federal.maritalStatus === "married" ? outside.spouseMonthlyIncome || 0 : 0);
+    (includesCurrentSpouseBenefits(federal.maritalStatus) ? outside.spouseMonthlyIncome || 0 : 0);
 
   // Headline: steady-state at chosen SS start age (supplement excluded when
   // SS is flowing; supplement only bridges pre-62).

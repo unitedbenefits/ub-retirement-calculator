@@ -10,6 +10,7 @@ import type {
 import { fegliAnnualCost } from "@/lib/fegli-rates";
 import { ageFromISO, usdCents } from "@/lib/format";
 import MoneyInput, { LesBadge } from "@/components/ui/MoneyInput";
+import TspAllocationEditor from "@/components/steps/TspAllocationEditor";
 import Slider from "@/components/ui/Slider";
 import Callout from "@/components/ui/Callout";
 import type { WizardState } from "@/components/wizard-state";
@@ -21,7 +22,6 @@ interface Props {
   onBack: () => void;
 }
 
-const FUNDS = ["G", "F", "C", "S", "I", "L"];
 const MAX_LES_BYTES = 10 * 1024 * 1024;
 
 const FEGLI_OPTIONS: { value: FEGLIEnrollment; label: string }[] = [
@@ -47,13 +47,6 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
 
   const age = ageFromISO(federal.dob) ?? 45;
   const fegliPremium = fegliAnnualCost(fegli, age, federal.salary);
-
-  const toggleFund = (fund: string) => {
-    const has = tsp.allocation.includes(fund);
-    setTsp({
-      allocation: has ? tsp.allocation.filter((f) => f !== fund) : [...tsp.allocation, fund],
-    });
-  };
 
   const handleLesFile = async (file: File) => {
     setLesError(null);
@@ -362,28 +355,11 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
           )}
         </div>
 
-        <div>
-          <span className="label">TSP investment allocation (optional)</span>
-          <div className="flex flex-wrap gap-2">
-            {FUNDS.map((fund) => {
-              const checked = tsp.allocation.includes(fund);
-              return (
-                <label
-                  key={fund}
-                  className={`pill cursor-pointer ${checked ? "pill-active" : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={checked}
-                    onChange={() => toggleFund(fund)}
-                  />
-                  {fund === "L" ? "Lifecycle (L)" : `${fund} Fund`}
-                </label>
-              );
-            })}
-          </div>
-        </div>
+        <TspAllocationEditor
+          amounts={tsp.allocationAmounts}
+          balance={tsp.balance}
+          onAmounts={(next) => setTsp(next)}
+        />
       </fieldset>
 
       {/* FEGLI */}

@@ -12,6 +12,8 @@ import {
 import { fegliAnnualCost, fegliCoverageAmount } from "@/lib/fegli-rates";
 import { agencyMatch, missedMatch } from "@/lib/tsp-projections";
 import { usd, formatDateLong } from "@/lib/format";
+import { maritalStatusLabel } from "@/lib/marital";
+import ProfileFacts from "@/components/report/ProfileFacts";
 import type { WizardState } from "@/components/wizard-state";
 
 interface Props {
@@ -149,11 +151,13 @@ export default function ReportChoice({ state, onMiniReport, onFullReport, onBack
             <p className="text-sm font-semibold text-gray-700">Annual Salary</p>
             <p className="text-xl font-bold text-navy">{usd(federal.salary)}</p>
             <p className="text-sm text-gray-500">
-              {federal.maritalStatus === "married" ? "Married" : "Single"}, {federal.dependents} dependent(s)
+              {maritalStatusLabel(federal.maritalStatus)}, {federal.dependents} dependent(s)
             </p>
           </div>
         </div>
       </div>
+
+      <ProfileFacts state={state} />
 
       {/* Choice Cards */}
       <div className="grid gap-6 md:grid-cols-2">

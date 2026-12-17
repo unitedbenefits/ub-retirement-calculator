@@ -1,18 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import {
+  applyReferralSource,
+  INTAKE_STORAGE_KEY,
+  loadIntake,
+  REFERRAL_SOURCES,
+  type FillerType,
+  type IntakeInfo,
+  type ReferralSource,
+} from "@/lib/intake";
 
-type FillerType = "individual" | "advisor";
-
-export interface IntakeInfo {
-  filler: FillerType;
-  name: string;
-  phone: string;
-  email: string;
-  description: string;
-}
+export type { IntakeInfo };
 
 export default function IntakePage() {
   const router = useRouter();
@@ -21,7 +22,21 @@ export default function IntakePage() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [description, setDescription] = useState("");
+  const [referralSource, setReferralSource] = useState<ReferralSource | "">("");
+  const [referralEvent, setReferralEvent] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const saved = loadIntake();
+    if (!saved) return;
+    setFiller(saved.filler);
+    setName(saved.name);
+    setPhone(saved.phone);
+    setEmail(saved.email);
+    setDescription(saved.description);
+    setReferralSource(saved.referralSource);
+    setReferralEvent(saved.referralEvent);
+  }, []);
 
   const isAdvisor = filler === "advisor";
 
@@ -36,15 +51,18 @@ export default function IntakePage() {
       return;
     }
     setError("");
+    const referral = applyReferralSource(referralSource, referralEvent);
     const intake: IntakeInfo = {
       filler,
       name: name.trim(),
       phone: phone.trim(),
       email: email.trim(),
       description: description.trim(),
+      referralSource: referral.referralSource,
+      referralEvent: referral.referralEvent.trim(),
     };
     try {
-      window.sessionStorage.setItem("ub-intake", JSON.stringify(intake));
+      window.sessionStorage.setItem(INTAKE_STORAGE_KEY, JSON.stringify(intake));
     } catch {
       // storage unavailable — continue anyway
     }
@@ -152,7 +170,7 @@ export default function IntakePage() {
               </div>
               <div>
                 <label htmlFor="intake-description" className="label">
-                  Short description <span className="font-normal text-gray-500">(optional)</span>
+                  Client Notes <span className="font-normal text-gray-500">(optional)</span>
                 </label>
                 <textarea
                   id="intake-description"
@@ -160,12 +178,54 @@ export default function IntakePage() {
                   maxLength={500}
                   placeholder={
                     isAdvisor
-                      ? "Anything useful about this client — situation, goals, concerns…"
-                      : "Anything you'd like us to know about your situation…"
+                      ? "Client notes — situation, goals, concerns…"
+                      : "Notes you'd like us to keep with your plan…"
                   }
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
+                <p className="mt-1 text-sm text-gray-600">
+                  These client notes are saved with the submission.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="intake-referral" className="label">
+                  How did you hear about us{" "}
+                  <span className="font-normal text-gray-500">(optional)</span>
+                </label>
+                <select
+                  id="intake-referral"
+                  className="input"
+                  value={referralSource}
+                  onChange={(e) => {
+                    const next = applyReferralSource(e.target.value, referralEvent);
+                    setReferralSource(next.referralSource);
+                    setReferralEvent(next.referralEvent);
+                  }}
+                >
+                  <option value="">Select one</option>
+                  {REFERRAL_SOURCES.map((source) => (
+                    <option key={source} value={source}>
+                      {source}
+                    </option>
+                  ))}
+                </select>
+                {referralSource === "Event" && (
+                  <div className="mt-3">
+                    <label htmlFor="intake-event" className="label">
+                      What event?
+                    </label>
+                    <input
+                      id="intake-event"
+                      type="text"
+                      className="input"
+                      maxLength={200}
+                      placeholder="Name of the event"
+                      value={referralEvent}
+                      onChange={(e) => setReferralEvent(e.target.value)}
+                    />
+                  </div>
+                )}
               </div>
             </>
           )}
