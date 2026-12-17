@@ -244,8 +244,9 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
       fersDisabilityAfter: riskNumbers.disability.fersDisabilityAfter,
       missedMatchAnnual: missedMatch(state.federal.salary, effectiveTspPercent(state)),
       profileFacts: facts,
+      clientName: intake?.name ?? "",
     }),
-    [currentAge, state, scenarios, breakdown, snapshot, ssEstimate, narrative, riskNumbers, facts]
+    [currentAge, state, scenarios, breakdown, snapshot, ssEstimate, narrative, riskNumbers, facts, intake]
   );
 
   const ssIndex = SS_STOPS.findIndex((s) => s.value === state.goals.ssStartAge);
