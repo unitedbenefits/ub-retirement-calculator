@@ -4,6 +4,13 @@
  * sessionStorage so a refresh doesn't lose progress.
  */
 
+import { normalizeMaritalStatus } from "@/lib/marital";
+import {
+  normalizeAllocationAmounts,
+  resolveProjectionReturn,
+  tspBalanceForProjection,
+} from "@/lib/tsp-funds";
+import { normalizeUnion } from "@/lib/unions";
 import type {
   FederalProfile,
   FEGLIProfile,
@@ -16,6 +23,11 @@ import type {
 export interface UIAssumptions {
   /** Assumed TSP / outside investment annual return, decimal (default 0.06). */
   tspReturn: number;
+  /**
+   * True after the user moves the investment-return slider. Until then, fund
+   * dollar amounts supply an illustrative blended return.
+   */
+  tspReturnManual: boolean;
   /** COLA assumption, decimal (default 0.02). */
   colaRate: number;
   /** Annual salary growth, decimal (default 0.02). */
@@ -60,6 +72,7 @@ export const DEFAULT_STATE: WizardState = {
     maritalStatus: "single",
     dependents: 0,
     union: "None",
+    unionOther: "",
     federalStatus: "yes",
     militaryYears: 0,
     salary: 0,
@@ -71,6 +84,7 @@ export const DEFAULT_STATE: WizardState = {
     contributionValue: 5,
     taxType: "traditional",
     fullMatch: true,
+    allocationAmounts: {},
     allocation: [],
   },
   fegli: {
@@ -99,6 +113,7 @@ export const DEFAULT_STATE: WizardState = {
   lesAutofill: { salary: false, tsp: false, fegli: false, fegliDeductionPerPeriod: null },
   assumptions: {
     tspReturn: 0.06,
+    tspReturnManual: false,
     colaRate: 0.02,
     salaryGrowth: 0.02,
     withdrawalRate: 0.04,
@@ -112,11 +127,30 @@ export function loadState(): WizardState {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<WizardState>;
+    const union = normalizeUnion(parsed.federal?.union ?? DEFAULT_STATE.federal.union);
     return {
       ...DEFAULT_STATE,
       ...parsed,
-      federal: { ...DEFAULT_STATE.federal, ...parsed.federal },
-      tsp: { ...DEFAULT_STATE.tsp, ...parsed.tsp },
+      federal: {
+        ...DEFAULT_STATE.federal,
+        ...parsed.federal,
+        maritalStatus: normalizeMaritalStatus(
+          parsed.federal?.maritalStatus ?? DEFAULT_STATE.federal.maritalStatus
+        ),
+        union,
+        unionOther:
+          union === "Other" && typeof parsed.federal?.unionOther === "string"
+            ? parsed.federal.unionOther
+            : "",
+      },
+      tsp: {
+        ...DEFAULT_STATE.tsp,
+        ...parsed.tsp,
+        allocation: Array.isArray(parsed.tsp?.allocation)
+          ? parsed.tsp.allocation.filter((item): item is string => typeof item === "string")
+          : [],
+        allocationAmounts: normalizeAllocationAmounts(parsed.tsp?.allocationAmounts),
+      },
       fegli: { ...DEFAULT_STATE.fegli, ...parsed.fegli },
       goals: { ...DEFAULT_STATE.goals, ...parsed.goals },
       outside: { ...DEFAULT_STATE.outside, ...parsed.outside },
@@ -162,14 +196,21 @@ export function clearStoredState(): void {
 export function toGapInputs(state: WizardState): GapAnalysisInputs {
   return {
     federal: state.federal,
-    tsp: state.tsp,
+    tsp: {
+      ...state.tsp,
+      balance: tspBalanceForProjection(state.tsp.balance, state.tsp.allocationAmounts),
+    },
     goals: state.goals,
     outside: state.outside,
     assumptions: {
       retirementAge: state.goals.targetRetirementAge,
       replacementPercent: state.goals.replacementPercent,
       colaRate: state.assumptions.colaRate,
-      tspReturn: state.assumptions.tspReturn,
+      tspReturn: resolveProjectionReturn(
+        state.assumptions.tspReturn,
+        state.assumptions.tspReturnManual,
+        state.tsp.allocationAmounts
+      ),
       salaryGrowth: state.assumptions.salaryGrowth,
       ssStartAge: state.goals.ssStartAge,
       withdrawalRate: state.assumptions.withdrawalRate,

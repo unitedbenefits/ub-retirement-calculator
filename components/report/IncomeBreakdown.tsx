@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { IncomeBreakdown as IncomeBreakdownResult, SSEstimateResponse, TSPProjectionPoint } from "@/types/federal";
 import { applyCola } from "@/lib/fers-calculations";
 import { usd } from "@/lib/format";
+import { includesCurrentSpouseBenefits } from "@/lib/marital";
 import IncomeBreakdownChart, { SOURCE_COLORS } from "@/components/charts/IncomeBreakdownChart";
 import TSPGrowthChart from "@/components/charts/TSPGrowthChart";
 import Callout from "@/components/ui/Callout";
@@ -209,7 +210,7 @@ export default function IncomeBreakdown({
           <SourceCard color={SOURCE_COLORS.outside} title="Outside Accounts & Other Income" monthly={breakdown.outsideMonthly}>
             <p>
               Savings outside TSP, prior pensions
-              {state.federal.maritalStatus === "married" ? ", and spouse income" : ""}.
+              {includesCurrentSpouseBenefits(state.federal.maritalStatus) ? ", and spouse income" : ""}.
             </p>
           </SourceCard>
         )}

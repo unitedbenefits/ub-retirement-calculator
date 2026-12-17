@@ -1,6 +1,7 @@
 "use client";
 
 import MoneyInput from "@/components/ui/MoneyInput";
+import { includesCurrentSpouseBenefits } from "@/lib/marital";
 import type { WizardState } from "@/components/wizard-state";
 
 interface Props {
@@ -40,7 +41,7 @@ export default function Step4Accounts({ state, setState, onNext, onBack }: Props
         note="What you add to those outside accounts each month."
       />
 
-      {federal.maritalStatus === "married" && (
+      {includesCurrentSpouseBenefits(federal.maritalStatus) && (
         <MoneyInput
           label="Spouse income in retirement (monthly)"
           value={outside.spouseMonthlyIncome}

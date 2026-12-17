@@ -21,6 +21,9 @@ import {
   underinsuredCheck,
 } from "@/lib/fegli-rates";
 import { disabilityGap, missedMatch, projectTSP } from "@/lib/tsp-projections";
+import { sumAllocation } from "@/lib/tsp-funds";
+import { INTAKE_STORAGE_KEY, loadIntake, type IntakeInfo } from "@/lib/intake";
+import { profileFacts } from "@/lib/profile-facts";
 import { mraForBirthYear } from "@/lib/fers-calculations";
 import Accordion from "@/components/ui/Accordion";
 import Slider from "@/components/ui/Slider";
@@ -30,6 +33,7 @@ import GapAnalysis from "@/components/report/GapAnalysis";
 import RiskAnalysis from "@/components/report/RiskAnalysis";
 import Age57SnapshotSection from "@/components/report/Age57Snapshot";
 import ReportActions from "@/components/report/ReportActions";
+import ProfileFacts from "@/components/report/ProfileFacts";
 import type { ReportPDFProps } from "@/components/ReportPDF";
 import {
   effectiveTspPercent,
@@ -63,20 +67,28 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
   const tspPoints = useMemo(() => {
     const yearsToRetire = Math.max(0, Math.round(state.goals.targetRetirementAge - currentAge));
     return projectTSP(
-      state.tsp.balance,
+      inputs.tsp.balance,
       state.federal.salary,
-      state.tsp.contributionMode,
-      state.tsp.contributionValue,
-      state.assumptions.tspReturn,
+      inputs.tsp.contributionMode,
+      inputs.tsp.contributionValue,
+      inputs.assumptions.tspReturn,
       yearsToRetire,
       state.assumptions.salaryGrowth,
       currentAge
     );
-  }, [state, currentAge]);
+  }, [state, currentAge, inputs]);
 
   // ------- Social Security estimate (fetched once, cached in state) -------
   const [ssEstimate, setSsEstimate] = useState<SSEstimateResponse | null>(null);
   const [ssLoading, setSsLoading] = useState(false);
+  const [intake, setIntake] = useState<IntakeInfo | null>(null);
+  useEffect(() => {
+    setIntake(loadIntake());
+  }, []);
+  const facts = useMemo(
+    () => profileFacts(state.federal, state.tsp, intake),
+    [state.federal, state.tsp, intake]
+  );
   const ssFetched = useRef(false);
   useEffect(() => {
     if (ssFetched.current || state.federal.system === "CSRS") return;
@@ -164,7 +176,7 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
       submissionSaved.current = true;
       let intake: unknown = null;
       try {
-        intake = JSON.parse(window.sessionStorage.getItem("ub-intake") ?? "null");
+        intake = JSON.parse(window.sessionStorage.getItem(INTAKE_STORAGE_KEY) ?? "null");
       } catch {
         intake = null;
       }
@@ -231,8 +243,9 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
       fersDisabilityYear1: riskNumbers.disability.fersDisabilityYear1,
       fersDisabilityAfter: riskNumbers.disability.fersDisabilityAfter,
       missedMatchAnnual: missedMatch(state.federal.salary, effectiveTspPercent(state)),
+      profileFacts: facts,
     }),
-    [currentAge, state, scenarios, breakdown, snapshot, ssEstimate, narrative, riskNumbers]
+    [currentAge, state, scenarios, breakdown, snapshot, ssEstimate, narrative, riskNumbers, facts]
   );
 
   const ssIndex = SS_STOPS.findIndex((s) => s.value === state.goals.ssStartAge);
@@ -246,6 +259,8 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
           every number, chart, and recommendation updates in real time.
         </p>
       </div>
+
+      <ProfileFacts state={state} />
 
       {/* -------- Assumptions panel (sticky) -------- */}
       <div className="assumptions-panel card sticky top-2 z-20 space-y-4 !p-4 shadow-md sm:!p-5">
@@ -289,12 +304,20 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
           />
           <Slider
             label="Investment return"
-            value={Math.round(state.assumptions.tspReturn * 100)}
+            value={Math.round(inputs.assumptions.tspReturn * 100)}
             min={4}
             max={10}
             format={(v) => `${v}%`}
+            note={
+              !state.assumptions.tspReturnManual && sumAllocation(state.tsp.allocationAmounts) > 0
+                ? "Illustrative blend from the dollar amounts in your TSP funds. Move the slider to set your own rate."
+                : undefined
+            }
             onChange={(v) =>
-              setState((p) => ({ ...p, assumptions: { ...p.assumptions, tspReturn: v / 100 } }))
+              setState((p) => ({
+                ...p,
+                assumptions: { ...p.assumptions, tspReturn: v / 100, tspReturnManual: true },
+              }))
             }
           />
           <Slider
