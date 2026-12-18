@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
+import { readVerifiedClerkUser } from "@/lib/clerk-server";
 import { applyReferralSource } from "@/lib/intake";
+import {
+  applyVerifiedClerkUser,
+  isMissingClerkColumnError,
+  submissionAuthGate,
+  withoutClerkColumns,
+} from "@/lib/submission";
 import { supabaseConfigured, supabaseRest } from "@/lib/supabase-server";
 import { submissionTspFields } from "@/lib/tsp-contributions";
 import { allocationLabels, normalizeAllocationAmounts } from "@/lib/tsp-funds";
@@ -46,6 +53,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  const clerkUser = await readVerifiedClerkUser();
+  if (submissionAuthGate(clerkUser) === "auth-required") {
+    return NextResponse.json({ saved: false, reason: "auth-required" }, { status: 401 });
+  }
+
   const intake = (body.intake ?? {}) as IntakeInfo;
   const state = (body.state ?? {}) as Record<string, any>;
   const federal = state.federal ?? {};
@@ -54,7 +66,7 @@ export async function POST(req: Request) {
   const goals = state.goals ?? {};
   const outside = state.outside ?? {};
 
-  const fillerType = intake.filler === "advisor" ? "advisor" : "individual";
+  const fillerType = clerkUser.isAdvisor || intake.filler === "advisor" ? "advisor" : "individual";
   const contactName = str(intake.name, 200);
   const contactEmail = str(intake.email, 200);
   const contactPhone = str(intake.phone, 50);
@@ -64,7 +76,10 @@ export async function POST(req: Request) {
 
   // Resolve advisor_id from name (best effort)
   let advisorId: string | null = null;
-  const advisorName = str(state.advisorName, 200);
+  const advisorName =
+    clerkUser.isAdvisor && clerkUser.advisorName?.trim()
+      ? clerkUser.advisorName.trim().slice(0, 200)
+      : str(state.advisorName, 200);
   try {
     const rows = await supabaseRest<{ id: string }[]>("advisors", {
       query: `select=id&name=eq.${encodeURIComponent(advisorName)}&limit=1`,
@@ -140,14 +155,32 @@ export async function POST(req: Request) {
     ai_narratives: body.aiNarratives ?? null,
   };
 
+  const stamped = applyVerifiedClerkUser(
+    { ...row, filler_type: fillerType, advisor_name: advisorName },
+    clerkUser
+  );
+
   try {
     const inserted = await supabaseRest<{ id: string }[]>("submissions", {
       method: "POST",
-      body: row,
+      body: stamped,
       returnRepresentation: true,
     });
     return NextResponse.json({ saved: true, id: inserted[0]?.id ?? null });
   } catch (e) {
+    if (isMissingClerkColumnError(e)) {
+      try {
+        const inserted = await supabaseRest<{ id: string }[]>("submissions", {
+          method: "POST",
+          body: withoutClerkColumns(stamped),
+          returnRepresentation: true,
+        });
+        return NextResponse.json({ saved: true, id: inserted[0]?.id ?? null, clerkLinked: false });
+      } catch (retryError) {
+        console.error("submission save failed:", retryError);
+        return NextResponse.json({ saved: false, reason: "db-error" }, { status: 502 });
+      }
+    }
     console.error("submission save failed:", e);
     return NextResponse.json({ saved: false, reason: "db-error" }, { status: 502 });
   }

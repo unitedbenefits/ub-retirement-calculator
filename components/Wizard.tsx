@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { useClerkEnabled } from "@/components/AppShell";
 import Stepper from "@/components/Stepper";
 import Step1About from "@/components/steps/Step1About";
 import Step2Benefits from "@/components/steps/Step2Benefits";
@@ -10,6 +12,8 @@ import Step4Accounts from "@/components/steps/Step4Accounts";
 import MiniReportDashboard from "@/components/report/MiniReportDashboard";
 import ResultsDashboard from "@/components/report/ResultsDashboard";
 import { ageFromISO } from "@/lib/format";
+
+const AdvisorNameLock = dynamic(() => import("@/components/auth/AdvisorNameLock"), { ssr: false });
 import {
   clearStoredState,
   DEFAULT_STATE,
@@ -36,11 +40,29 @@ import {
 type ReportPath = "undecided" | "mini" | "full";
 
 export default function Wizard() {
+  const clerkEnabled = useClerkEnabled();
   const [state, setStateRaw] = useState<WizardState>(DEFAULT_STATE);
   const [step, setStep] = useState(1);
   const [reportPath, setReportPath] = useState<ReportPath>("undecided");
   const [hydrated, setHydrated] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // "pending" until Clerk resolves. Guests and the no-Clerk fallback show the picker.
+  const [advisorLock, setAdvisorLock] = useState<string | "guest" | "pending">(
+    clerkEnabled ? "pending" : "guest"
+  );
+
+  const onAdvisorResolved = useCallback((advisorName: string | null) => {
+    setAdvisorLock(advisorName ?? "guest");
+  }, []);
+
+  // Apply the signed-in advisor's name after storage rehydration so a
+  // stored placeholder cannot win over the Clerk profile.
+  useEffect(() => {
+    if (!hydrated || advisorLock === "pending" || advisorLock === "guest") return;
+    setStateRaw((prev) =>
+      prev.advisorName === advisorLock ? prev : { ...prev, advisorName: advisorLock }
+    );
+  }, [hydrated, advisorLock]);
 
   // Rehydrate from sessionStorage on mount (client only).
   useEffect(() => {
@@ -93,7 +115,8 @@ export default function Wizard() {
 
   const startOver = () => {
     clearStoredState();
-    setStateRaw(DEFAULT_STATE);
+    const keepAdvisor = advisorLock !== "pending" && advisorLock !== "guest";
+    setStateRaw(keepAdvisor ? { ...DEFAULT_STATE, advisorName: advisorLock } : DEFAULT_STATE);
     setErrors({});
     setReportPath("undecided");
     goTo(1);
@@ -109,20 +132,20 @@ export default function Wizard() {
     return step;
   })();
 
+  const lockedAdvisorName = advisorLock !== "pending" && advisorLock !== "guest" ? advisorLock : null;
+
+  let body: React.ReactNode;
   if (!hydrated) {
     // Avoid hydration mismatch with sessionStorage-backed state.
-    return (
+    body = (
       <div className="card animate-pulse space-y-4" aria-label="Loading calculator">
         <div className="h-6 w-1/3 rounded bg-gray-200" />
         <div className="h-4 w-2/3 rounded bg-gray-200" />
         <div className="h-32 rounded bg-gray-100" />
       </div>
     );
-  }
-
-  // Mini Report
-  if (step === 7) {
-    return (
+  } else if (step === 7) {
+    body = (
       <MiniReportDashboard
         state={state}
         onContinueToFull={() => {
@@ -132,11 +155,8 @@ export default function Wizard() {
         onStartOver={startOver}
       />
     );
-  }
-
-  // Full Report
-  if (step === 6) {
-    return (
+  } else if (step === 6) {
+    body = (
       <ResultsDashboard
         state={state}
         setState={setState}
@@ -144,9 +164,8 @@ export default function Wizard() {
         onAdjust={() => goTo(5)}
       />
     );
-  }
-
-  return (
+  } else {
+    body = (
     <>
       <Stepper current={stepperStep} />
       
@@ -155,6 +174,8 @@ export default function Wizard() {
           state={state}
           setState={setState}
           errors={errors}
+          showAdvisorPicker={advisorLock === "guest"}
+          lockedAdvisorName={lockedAdvisorName}
           onNext={() => {
             if (validateStep1()) goTo(2);
           }}
@@ -202,6 +223,14 @@ export default function Wizard() {
           onBack={() => goTo(4)}
         />
       )}
+    </>
+    );
+  }
+
+  return (
+    <>
+      {clerkEnabled ? <AdvisorNameLock onResolved={onAdvisorResolved} /> : null}
+      {body}
     </>
   );
 }

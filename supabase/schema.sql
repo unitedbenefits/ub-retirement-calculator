@@ -28,6 +28,8 @@ create table if not exists public.submissions (
   referral_event          text not null default '',   -- set only when referral_source = 'Event'
   advisor_id              uuid references public.advisors(id),
   advisor_name            text not null default '',   -- denormalized for easy reporting
+  clerk_user_id           text,                        -- signed-in Clerk user (individual or submitting advisor)
+  advisor_clerk_user_id   text,                        -- set when that user is an advisor or admin
 
   -- Step 1: About you
   dob                     date,
@@ -85,6 +87,13 @@ create table if not exists public.submissions (
 create index if not exists submissions_created_at_idx on public.submissions (created_at desc);
 create index if not exists submissions_contact_email_idx on public.submissions (contact_email);
 create index if not exists submissions_advisor_id_idx on public.submissions (advisor_id);
+-- Partial indexes: most historical rows have no Clerk id.
+create index if not exists submissions_clerk_user_id_idx
+  on public.submissions (clerk_user_id)
+  where clerk_user_id is not null;
+create index if not exists submissions_advisor_clerk_user_id_idx
+  on public.submissions (advisor_clerk_user_id)
+  where advisor_clerk_user_id is not null;
 
 -- updated_at trigger
 create or replace function public.set_updated_at()
