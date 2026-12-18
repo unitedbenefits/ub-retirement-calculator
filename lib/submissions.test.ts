@@ -119,6 +119,31 @@ describe("optional column retry", () => {
     expect(omitUnmigratedColumns(row, error)).toBeNull();
   });
 
+  it("strips Clerk ids and then LES file columns when both migrations are missing", async () => {
+    const attempts: Record<string, unknown>[] = [];
+    const saved = await insertSubmissionWithFallback(
+      { ...row, clerk_user_id: "user_123", advisor_clerk_user_id: "user_123" },
+      async (body) => {
+        attempts.push(body);
+        if ("clerk_user_id" in body) {
+          throw new Error(
+            "Could not find the 'clerk_user_id' column of 'submissions' in the schema cache"
+          );
+        }
+        if ("les_file_path" in body) {
+          throw new Error("column \"les_file_name\" of relation \"submissions\" does not exist");
+        }
+        return [{ id: "row-2" }];
+      }
+    );
+    expect(saved).toEqual([{ id: "row-2" }]);
+    expect(attempts).toHaveLength(3);
+    expect(attempts[2]).not.toHaveProperty("clerk_user_id");
+    expect(attempts[2]).not.toHaveProperty("les_file_path");
+    expect(attempts[2].les_uploaded).toBe(true);
+    expect(attempts[2].contact_email).toBe("ada@example.gov");
+  });
+
   it("retries the insert once without the unmigrated columns", async () => {
     const attempts: Record<string, unknown>[] = [];
     const saved = await insertSubmissionWithFallback(row, async (body) => {

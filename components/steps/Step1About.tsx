@@ -16,9 +16,19 @@ interface Props {
   setState: (updater: (prev: WizardState) => WizardState) => void;
   onNext: () => void;
   errors: Record<string, string>;
+  /** False for a signed-in advisor, and while their session is still loading. */
+  showAdvisorPicker: boolean;
+  lockedAdvisorName?: string | null;
 }
 
-export default function Step1About({ state, setState, onNext, errors }: Props) {
+export default function Step1About({
+  state,
+  setState,
+  onNext,
+  errors,
+  showAdvisorPicker,
+  lockedAdvisorName,
+}: Props) {
   const { federal } = state;
   const setFederal = (patch: Partial<WizardState["federal"]>) =>
     setState((prev) => ({ ...prev, federal: { ...prev.federal, ...patch } }));
@@ -26,6 +36,7 @@ export default function Step1About({ state, setState, onNext, errors }: Props) {
   // Advisor list: static fallback immediately, live DB list once fetched.
   const [advisors, setAdvisors] = useState<Advisor[]>(ADVISORS);
   useEffect(() => {
+    if (!showAdvisorPicker) return;
     let cancelled = false;
     fetch("/api/advisors")
       .then((r) => (r.ok ? r.json() : null))
@@ -40,7 +51,7 @@ export default function Step1About({ state, setState, onNext, errors }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [showAdvisorPicker]);
 
   const age = ageFromISO(federal.dob);
   const service = ageFromISO(federal.scd); // years since SCD
@@ -55,24 +66,29 @@ export default function Step1About({ state, setState, onNext, errors }: Props) {
         </p>
       </div>
 
-      {/* Advisor dropdown */}
-      <div>
-        <label htmlFor="advisor" className="label">
-          Who is your United Benefits advisor?
-        </label>
-        <select
-          id="advisor"
-          className="input"
-          value={state.advisorName}
-          onChange={(e) => setState((prev) => ({ ...prev, advisorName: e.target.value }))}
-        >
-          {advisors.map((a) => (
-            <option key={a.name} value={a.name}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {showAdvisorPicker ? (
+        <div>
+          <label htmlFor="advisor" className="label">
+            Who is your United Benefits advisor?
+          </label>
+          <select
+            id="advisor"
+            className="input"
+            value={state.advisorName}
+            onChange={(e) => setState((prev) => ({ ...prev, advisorName: e.target.value }))}
+          >
+            {advisors.map((a) => (
+              <option key={a.name} value={a.name}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : lockedAdvisorName ? (
+        <p className="text-sm text-gray-600">
+          Prepared by <span className="font-semibold text-navy">{lockedAdvisorName}</span>.
+        </p>
+      ) : null}
 
       {/* DOB + SCD */}
       <div className="grid gap-6 sm:grid-cols-2">

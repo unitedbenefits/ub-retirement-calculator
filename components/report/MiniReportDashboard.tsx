@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useEffect, useState } from "react";
+import { useMemo, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   eligibilityScenarios,
@@ -13,7 +13,9 @@ import {
 import { fegliAnnualCost, fegliCoverageAmount } from "@/lib/fegli-rates";
 import { agencyMatch, missedMatch } from "@/lib/tsp-projections";
 import { usd, formatDateLong } from "@/lib/format";
-import { INTAKE_STORAGE_KEY, loadIntake, type IntakeInfo } from "@/lib/intake";
+import { loadIntake, type IntakeInfo } from "@/lib/intake";
+import { assignedAdvisorName } from "@/lib/pdf-attribution";
+import ReportSaveStatus from "@/components/report/ReportSaveStatus";
 import { profileFacts } from "@/lib/profile-facts";
 import Accordion from "@/components/ui/Accordion";
 import ProfileFacts from "@/components/report/ProfileFacts";
@@ -87,40 +89,26 @@ export default function MiniReportDashboard({ state, onContinueToFull, onStartOv
     [federal, tsp, intake]
   );
 
-  // Save mini report submission
-  const submissionSaved = useRef(false);
-  useEffect(() => {
-    if (submissionSaved.current) return;
-    submissionSaved.current = true;
-    let intake: unknown = null;
-    try {
-      intake = JSON.parse(window.sessionStorage.getItem(INTAKE_STORAGE_KEY) ?? "null");
-    } catch {
-      intake = null;
-    }
-    if (!intake) return;
-    fetch("/api/submissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        intake,
-        state,
-        results: {
-          reportType: "mini",
-          mra,
-          service,
-          eligibilityStatus: eligibilityLabel,
-          pensionMonthly: pensionEstimate?.monthly ?? 0,
-          tspBalance: tsp.balance,
-          fegliCoverage,
-        },
-        aiNarratives: null,
-      }),
-    }).catch(() => undefined);
-  }, [state, mra, service, eligibilityLabel, pensionEstimate, tsp.balance, fegliCoverage]);
-
   return (
     <div className="space-y-8">
+      <ReportSaveStatus
+        ready
+        payload={() => ({
+          intake: loadIntake(),
+          state,
+          results: {
+            reportType: "mini",
+            mra,
+            service,
+            eligibilityStatus: eligibilityLabel,
+            pensionMonthly: pensionEstimate?.monthly ?? 0,
+            tspBalance: tsp.balance,
+            fegliCoverage,
+          },
+          aiNarratives: null,
+        })}
+      />
+
       {/* Header */}
       <div className="card border-l-4 border-l-gold">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -268,7 +256,7 @@ export default function MiniReportDashboard({ state, onContinueToFull, onStartOv
       <div className="card bg-navy text-white">
         <h3 className="text-xl font-bold">Ready to talk to an advisor?</h3>
         <p className="mt-2 text-white/80">
-          Schedule a free consultation with {state.advisorName !== "Not sure / Assign me one" ? state.advisorName : "a United Benefits advisor"} to
+          Schedule a free consultation with {assignedAdvisorName(state.advisorName) ?? "a United Benefits advisor"} to
           discuss your retirement plan.
         </p>
         <div className="mt-4">

@@ -1,7 +1,12 @@
 /**
  * Intake screen (before the calculator). `description` is the stored key for
  * Client Notes so existing submissions and session payloads keep working.
+ *
+ * Answers are written to sessionStorage and localStorage. A Clerk redirect
+ * can drop the session copy; the local copy is the fallback.
  */
+
+import { readEither, writeBoth, type StorePair } from "@/lib/persist";
 
 export const INTAKE_STORAGE_KEY = "ub-intake";
 
@@ -75,10 +80,15 @@ export function normalizeIntake(raw: unknown): IntakeInfo | null {
   };
 }
 
-export function loadIntake(): IntakeInfo | null {
-  if (typeof window === "undefined") return null;
+export function saveIntake(intake: IntakeInfo, stores?: StorePair): void {
+  writeBoth(INTAKE_STORAGE_KEY, JSON.stringify(intake), stores);
+}
+
+export function loadIntake(stores?: StorePair): IntakeInfo | null {
+  const raw = readEither(INTAKE_STORAGE_KEY, stores);
+  if (!raw) return null;
   try {
-    return normalizeIntake(JSON.parse(window.sessionStorage.getItem(INTAKE_STORAGE_KEY) ?? "null"));
+    return normalizeIntake(JSON.parse(raw));
   } catch {
     return null;
   }

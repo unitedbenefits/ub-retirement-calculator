@@ -1,8 +1,11 @@
 /**
  * Wizard state: the single source of truth for every step and the results
  * dashboard. Flat Phase-A profile shapes + UI-only flags, persisted to
- * sessionStorage so a refresh doesn't lose progress.
+ * sessionStorage and localStorage so a refresh or a Clerk redirect
+ * doesn't lose progress.
  */
+
+import { readEither, removeBoth, writeBoth } from "@/lib/persist";
 
 import { normalizeMaritalStatus } from "@/lib/marital";
 import {
@@ -257,10 +260,9 @@ export function hydrateWizardState(parsed: unknown): WizardState {
 
 /** Deep-merge a stored (possibly older-shape) state over the defaults. */
 export function loadState(): WizardState {
-  if (typeof window === "undefined") return DEFAULT_STATE;
+  const raw = readEither(STORAGE_KEY);
+  if (!raw) return DEFAULT_STATE;
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
     return hydrateWizardState(JSON.parse(raw));
   } catch {
     return DEFAULT_STATE;
@@ -268,33 +270,21 @@ export function loadState(): WizardState {
 }
 
 export function saveState(state: WizardState): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // storage full / unavailable — non-fatal
-  }
+  writeBoth(STORAGE_KEY, JSON.stringify(state));
 }
 
 export function loadStep(): number {
-  if (typeof window === "undefined") return 1;
-  const n = Number(window.sessionStorage.getItem(STEP_KEY));
+  const n = Number(readEither(STEP_KEY));
   return Number.isInteger(n) && n >= 1 && n <= 7 ? n : 1;
 }
 
 export function saveStep(step: number): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(STEP_KEY, String(step));
-  } catch {
-    // non-fatal
-  }
+  writeBoth(STEP_KEY, String(step));
 }
 
 export function clearStoredState(): void {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.removeItem(STORAGE_KEY);
-  window.sessionStorage.removeItem(STEP_KEY);
+  removeBoth(STORAGE_KEY);
+  removeBoth(STEP_KEY);
 }
 
 /** Map wizard state onto the Phase-A gap-analysis engine inputs. */

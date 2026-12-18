@@ -25,6 +25,7 @@ export interface SubmissionIntake {
  */
 export const OPTIONAL_SUBMISSION_COLUMN_GROUPS = [
   ["les_file_path", "les_file_name", "les_file_mime", "les_file_size"],
+  ["clerk_user_id", "advisor_clerk_user_id"],
 ] as const;
 
 function str(v: unknown, max = 500): string {
@@ -163,16 +164,26 @@ export function omitUnmigratedColumns(
   return omitted ? next : null;
 }
 
-/** Insert, then retry once without optional columns the migration has not added yet. */
+/**
+ * Insert, then retry without whichever optional column group the database
+ * says is missing. One retry per group, so a database that has neither the
+ * LES file columns nor the Clerk id columns can still save the submission.
+ */
 export async function insertSubmissionWithFallback<T>(
   row: Record<string, unknown>,
   insert: (row: Record<string, unknown>) => Promise<T>
 ): Promise<T> {
-  try {
-    return await insert(row);
-  } catch (error) {
-    const retry = omitUnmigratedColumns(row, error);
-    if (!retry) throw error;
-    return await insert(retry);
+  let current = row;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < OPTIONAL_SUBMISSION_COLUMN_GROUPS.length + 1; attempt++) {
+    try {
+      return await insert(current);
+    } catch (error) {
+      lastError = error;
+      const retry = omitUnmigratedColumns(current, error);
+      if (!retry) throw error;
+      current = retry;
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error("submission insert failed");
 }
