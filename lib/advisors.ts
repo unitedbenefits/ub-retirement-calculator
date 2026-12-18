@@ -10,8 +10,11 @@ export interface Advisor {
   email: string;
 }
 
+/** Default Step-1 selection when the visitor has not named an advisor. */
+export const UNASSIGNED_ADVISOR = "Not sure / Assign me one";
+
 const STATIC_ADVISORS: Advisor[] = [
-  { name: "Not sure / Assign me one", email: "" },
+  { name: UNASSIGNED_ADVISOR, email: "" },
   { name: "Sam", email: "" },
 ];
 

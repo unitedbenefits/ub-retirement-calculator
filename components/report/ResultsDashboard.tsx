@@ -22,7 +22,8 @@ import {
 } from "@/lib/fegli-rates";
 import { disabilityGap, missedMatch, projectTSP } from "@/lib/tsp-projections";
 import { sumAllocation } from "@/lib/tsp-funds";
-import { INTAKE_STORAGE_KEY, loadIntake, type IntakeInfo } from "@/lib/intake";
+import { loadIntake, type IntakeInfo } from "@/lib/intake";
+import ReportSaveStatus from "@/components/report/ReportSaveStatus";
 import { profileFacts } from "@/lib/profile-facts";
 import { mraForBirthYear } from "@/lib/fers-calculations";
 import Accordion from "@/components/ui/Accordion";
@@ -163,50 +164,6 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, currentAge, breakdown]);
 
-  // ------- persist submission to the database (fire-and-forget, once) -------
-  const submissionSaved = useRef(false);
-  useEffect(() => {
-    if (submissionSaved.current) return;
-    // wait until AI narrative/SS estimate have had a chance to load, but
-    // don't wait forever — save after 20s regardless so no lead is lost.
-    const ready = narrative !== null || narrativeError;
-    const timer = setTimeout(() => save(), ready ? 0 : 20000);
-    function save() {
-      if (submissionSaved.current) return;
-      submissionSaved.current = true;
-      let intake: unknown = null;
-      try {
-        intake = JSON.parse(window.sessionStorage.getItem(INTAKE_STORAGE_KEY) ?? "null");
-      } catch {
-        intake = null;
-      }
-      if (!intake) return; // no intake info — nothing to attribute the run to
-      fetch("/api/submissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          intake,
-          state,
-          results: {
-            targetMonthly: Math.round(breakdown.targetMonthly),
-            totalMonthly: Math.round(breakdown.totalMonthly),
-            gapMonthly: Math.round(breakdown.gapMonthly),
-            pensionMonthly: Math.round(breakdown.pensionMonthly),
-            supplementMonthly: Math.round(breakdown.supplementMonthly),
-            ssMonthly: Math.round(breakdown.ssMonthly),
-            tspMonthly: Math.round(breakdown.tspMonthly),
-            outsideMonthly: Math.round(breakdown.outsideMonthly),
-            currentAge: Math.round(currentAge),
-            retirementAge: state.goals.targetRetirementAge,
-          },
-          aiNarratives: { narrative, ssEstimate },
-        }),
-      }).catch(() => undefined); // fire-and-forget: never disturb the UI
-    }
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [narrative, narrativeError]);
-
   const onGapFirstOpen = useCallback(() => {
     if (!narrativeFetched.current) fetchNarrative();
   }, [fetchNarrative]);
@@ -253,6 +210,27 @@ export default function ResultsDashboard({ state, setState, onStartOver, onAdjus
 
   return (
     <div className="space-y-6">
+      <ReportSaveStatus
+        ready={narrative !== null || narrativeError}
+        maxWaitMs={20000}
+        payload={() => ({
+          intake: loadIntake(),
+          state,
+          results: {
+            targetMonthly: Math.round(breakdown.targetMonthly),
+            totalMonthly: Math.round(breakdown.totalMonthly),
+            gapMonthly: Math.round(breakdown.gapMonthly),
+            pensionMonthly: Math.round(breakdown.pensionMonthly),
+            supplementMonthly: Math.round(breakdown.supplementMonthly),
+            ssMonthly: Math.round(breakdown.ssMonthly),
+            tspMonthly: Math.round(breakdown.tspMonthly),
+            outsideMonthly: Math.round(breakdown.outsideMonthly),
+            currentAge: Math.round(currentAge),
+            retirementAge: state.goals.targetRetirementAge,
+          },
+          aiNarratives: { narrative, ssEstimate },
+        })}
+      />
       <div>
         <h1 className="text-3xl font-bold sm:text-4xl">Your Retirement Report</h1>
         <p className="mt-1 max-w-2xl text-gray-600">

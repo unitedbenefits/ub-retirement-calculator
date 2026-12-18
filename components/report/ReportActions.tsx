@@ -10,6 +10,7 @@ import type {
 } from "@/types/federal";
 import type { ReportPDFProps } from "@/components/ReportPDF";
 import { ADVISORS } from "@/lib/advisors";
+import { assignedAdvisorName } from "@/lib/pdf-attribution";
 import { usd } from "@/lib/format";
 
 interface Props {
@@ -38,7 +39,7 @@ export default function ReportActions({
   const mailtoHref = useMemo(() => {
     const earliest = scenarios.find((s) => s.earliest);
     const subject = `UB Retirement Report — ${
-      advisorName && advisorName !== "Not sure / Assign me one" ? advisorName : "New client"
+      assignedAdvisorName(advisorName) ?? "New client"
     }`;
     const lines = [
       "Hi,",
@@ -108,23 +109,6 @@ export default function ReportActions({
         <a href={mailtoHref} className="btn-secondary">
           Email to advisor
         </a>
-
-        <span className="group relative">
-          <button
-            type="button"
-            disabled
-            className="btn-secondary w-full cursor-not-allowed opacity-50"
-            title="Coming soon — account saving is on the way"
-          >
-            Save to my account
-          </button>
-          <span
-            role="tooltip"
-            className="pointer-events-none absolute -top-9 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-navy px-3 py-1.5 text-xs text-white opacity-0 shadow transition-opacity group-hover:opacity-100"
-          >
-            Coming soon — account saving is on the way
-          </span>
-        </span>
 
         <a
           href="https://unitedbenefits.com/contact/"
