@@ -14,12 +14,12 @@ import TspAllocationEditor from "@/components/steps/TspAllocationEditor";
 import Slider from "@/components/ui/Slider";
 import Callout from "@/components/ui/Callout";
 import type { WizardState } from "@/components/wizard-state";
+import { applyLesParse } from "@/lib/les-autofill";
 import Step2Visuals from "@/components/steps/Step2Visuals";
 import {
   annualKeepingUnchangedPaycheck,
   irsLimitStatus,
   lowerBelowFullMatch,
-  PAY_PERIODS_PER_YEAR,
   perPaycheckFromAnnual,
   raiseToFullMatch,
   shareFromRothDollars,
@@ -39,6 +39,56 @@ interface Props {
 }
 
 const MAX_LES_BYTES = 10 * 1024 * 1024;
+const LES_ACCEPT = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"];
+
+function fileMediaType(file: File): string {
+  if (file.type && LES_ACCEPT.includes(file.type)) return file.type;
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  if (ext === "pdf") return "application/pdf";
+  if (ext === "png") return "image/png";
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "gif") return "image/gif";
+  if (ext === "webp") return "image/webp";
+  return file.type;
+}
+
+function LesReadout({ state }: { state: WizardState }) {
+  const upload = state.lesUpload;
+  if (!upload) return null;
+  const filled = state.lesAutofill.summary;
+  return (
+    <div className="mt-3" role="status">
+      <Callout
+        variant={filled.length > 0 ? "success" : "info"}
+        title={filled.length > 0 ? "Filled in from your LES" : "No fields were filled in"}
+      >
+        {filled.length > 0 ? (
+          <>
+            <p>
+              Check these and edit anything that doesn&apos;t look right. Salary and service date are
+              on the previous step.
+            </p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {filled.map((item) => (
+                <li key={item.label}>
+                  <span className="font-semibold text-navy">{item.label}:</span> {item.value}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : upload.mock ? (
+          <p>
+            Automatic reading isn&apos;t available right now, so nothing was filled in. Enter your
+            benefits below — you can still review every field.
+          </p>
+        ) : (
+          <p>We couldn&apos;t find those fields on this statement. Enter them below and change anything that needs it.</p>
+        )}
+        {upload.message && <p className="mt-2">{upload.message}</p>}
+      </Callout>
+    </div>
+  );
+}
 
 function IrsLimitNote({ status }: { status: IrsLimitStatus }) {
   if (status.over) {
@@ -106,7 +156,6 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [lesLoading, setLesLoading] = useState(false);
   const [lesError, setLesError] = useState<string | null>(null);
-  const [lesDone, setLesDone] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   const age = ageFromISO(federal.dob) ?? 45;
@@ -134,10 +183,9 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
 
   const handleLesFile = async (file: File) => {
     setLesError(null);
-    setLesDone(false);
-    const okTypes = ["application/pdf", "image/png", "image/jpeg"];
-    if (!okTypes.includes(file.type)) {
-      setLesError("Please upload a PDF, PNG, or JPG file.");
+    const mediaType = fileMediaType(file);
+    if (!LES_ACCEPT.includes(mediaType)) {
+      setLesError("Please upload a PDF, PNG, JPG, GIF, or WebP file.");
       return;
     }
     if (file.size > MAX_LES_BYTES) {
@@ -159,54 +207,14 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
       const res = await fetch("/api/ai/parse-les", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileBase64, mediaType: file.type }),
+        body: JSON.stringify({ fileBase64, mediaType, fileName: file.name }),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(body?.error || "The LES could not be read.");
       }
       const parsed = (await res.json()) as LESParseResult;
-
-      setState((prev) => {
-        const next = { ...prev, lesAutofill: { ...prev.lesAutofill } };
-        const biweekly = !parsed.payPeriod || /bi-?week/i.test(parsed.payPeriod);
-        // Salary: gross per period × 26 if biweekly (default assumption).
-        if (parsed.grossPay && parsed.grossPay > 0) {
-          const annual = Math.round(parsed.grossPay * (biweekly ? PAY_PERIODS_PER_YEAR : 12));
-          next.federal = { ...prev.federal, salary: annual };
-          next.lesAutofill.salary = true;
-        }
-        const salaryForMatch = next.federal.salary;
-        // TSP contribution. Dollar amounts on an LES are per pay period.
-        if (parsed.tspContribution && parsed.tspContribution > 0) {
-          if (parsed.tspContributionType === "percent") {
-            next.tsp = {
-              ...prev.tsp,
-              ...withContribution("percent", parsed.tspContribution, salaryForMatch),
-            };
-          } else {
-            next.tsp = {
-              ...prev.tsp,
-              ...withContribution(
-                "dollar",
-                parsed.tspContribution * PAY_PERIODS_PER_YEAR,
-                salaryForMatch
-              ),
-            };
-          }
-          next.lesAutofill.tsp = true;
-        }
-        // FEGLI deduction presence → mark enrolled (at least Basic)
-        if (parsed.fegliDeduction && parsed.fegliDeduction > 0) {
-          if (prev.fegli.enrollment === "none") {
-            next.fegli = { ...prev.fegli, enrollment: "basic" };
-          }
-          next.lesAutofill.fegli = true;
-          next.lesAutofill.fegliDeductionPerPeriod = parsed.fegliDeduction;
-        }
-        return next;
-      });
-      setLesDone(true);
+      setState((prev) => applyLesParse(prev, parsed));
     } catch (e) {
       setLesError(
         e instanceof Error && e.message
@@ -270,13 +278,13 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
           ) : (
             <>
               <p className="font-semibold text-navy">Drag &amp; drop your LES here, or click to browse</p>
-              <p className="text-sm text-gray-500">PDF, PNG, or JPG — up to 10MB</p>
+              <p className="text-sm text-gray-500">PDF, PNG, JPG, GIF, or WebP — up to 10MB</p>
             </>
           )}
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/pdf,image/png,image/jpeg"
+            accept="application/pdf,image/png,image/jpeg,image/gif,image/webp"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -285,28 +293,25 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
             }}
           />
         </div>
-        {lesDone && !lesError && (
-          <p className="mt-2">
-            <LesBadge />{" "}
-            <span className="text-sm text-gray-600">
-              We pre-filled what we could — please double-check the values below.
-            </span>
-          </p>
-        )}
-        {lesError && (
+        {lesError ? (
           <div className="mt-2">
             <Callout variant="warning" title="We couldn't read that file">
               {lesError} You can still enter everything manually below.
             </Callout>
           </div>
+        ) : (
+          <LesReadout state={state} />
         )}
       </div>
 
       {/* Retirement system */}
       <div>
-        <label htmlFor="system" className="label">
-          Are you under FERS, CSRS, or FERS-RAE?
-        </label>
+        <div className="mb-1.5 flex flex-wrap items-center gap-2">
+          <label htmlFor="system" className="label mb-0">
+            Are you under FERS, CSRS, or FERS-RAE?
+          </label>
+          {state.lesAutofill.retirementSystem && <LesBadge />}
+        </div>
         <select
           id="system"
           className="input"
@@ -341,10 +346,7 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
         </legend>
 
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="label mb-0">Current TSP balance</span>
-            {state.lesAutofill.tsp && <LesBadge />}
-          </div>
+          <span className="label">Current TSP balance</span>
           <MoneyInput value={tsp.balance} onChange={(v) => setTsp({ balance: v })} placeholder="120,000" />
           <Slider
             label="Adjust balance"
@@ -358,7 +360,10 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
         </div>
 
         <div>
-          <span className="label">TSP contribution</span>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <span className="label mb-0">TSP contribution</span>
+            {state.lesAutofill.tsp && <LesBadge />}
+          </div>
           <div className="mb-3 flex gap-2" role="group" aria-label="Contribution type">
             <button
               type="button"
@@ -439,9 +444,12 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
         </div>
 
         <div>
-          <label htmlFor="tsp-tax" className="label">
-            Is your TSP Roth, Traditional, or Split?
-          </label>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <label htmlFor="tsp-tax" className="label mb-0">
+              Is your TSP Roth, Traditional, or Split?
+            </label>
+            {state.lesAutofill.tspTax && <LesBadge />}
+          </div>
           <select
             id="tsp-tax"
             className="input"
@@ -587,9 +595,12 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
 
         {fegli.enrollment === "basic-b" && (
           <div>
-            <label htmlFor="option-b" className="label">
-              Option B multiple of salary
-            </label>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <label htmlFor="option-b" className="label mb-0">
+                Option B multiple of salary
+              </label>
+              {state.lesAutofill.fegli && <LesBadge />}
+            </div>
             <select
               id="option-b"
               className="input max-w-[10rem]"
@@ -642,7 +653,10 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
         <legend className="font-heading text-lg font-semibold text-navy">Health insurance</legend>
         <div className="grid gap-6 sm:grid-cols-2">
           <div>
-            <span className="label">FEHB enrolled?</span>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="label mb-0">FEHB enrolled?</span>
+              {state.lesAutofill.fehb && <LesBadge />}
+            </div>
             <div className="flex gap-2" role="group" aria-label="FEHB enrolled">
               {([true, false] as const).map((v) => (
                 <button
@@ -658,7 +672,10 @@ export default function Step2Benefits({ state, setState, onNext, onBack }: Props
             </div>
           </div>
           <div>
-            <span className="label">HSA-eligible plan?</span>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="label mb-0">HSA-eligible plan?</span>
+              {state.lesAutofill.hsa && <LesBadge />}
+            </div>
             <div className="flex gap-2" role="group" aria-label="HSA eligible">
               {([true, false] as const).map((v) => (
                 <button

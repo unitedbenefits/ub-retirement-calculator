@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
 import { readVerifiedClerkUser } from "@/lib/clerk-server";
+import { submissionLesFileFields } from "@/lib/les-files";
 import { applyReferralSource } from "@/lib/intake";
-import {
-  applyVerifiedClerkUser,
-  isMissingClerkColumnError,
-  submissionAuthGate,
-  withoutClerkColumns,
-} from "@/lib/submission";
+import { applyVerifiedClerkUser, submissionAuthGate } from "@/lib/submission";
+import { insertSubmissionWithFallback } from "@/lib/submissions";
 import { supabaseConfigured, supabaseRest } from "@/lib/supabase-server";
 import { submissionTspFields } from "@/lib/tsp-contributions";
 import { allocationLabels, normalizeAllocationAmounts } from "@/lib/tsp-funds";
@@ -20,6 +17,10 @@ export const runtime = "nodejs";
  * Maps the wizard state onto the flat `submissions` columns
  * (see supabase/schema.sql). Never blocks the UI: the client fires
  * this in the background when the report is generated.
+ *
+ * Clerk ids and LES file columns are optional until their migrations
+ * are applied. A missing-column error retries without the missing group
+ * so the rest of the submission still saves.
  */
 
 interface IntakeInfo {
@@ -137,7 +138,7 @@ export async function POST(req: Request) {
     fegli_option_b_multiple: num(fegli.optionBMultiple) || null,
     fehb: Boolean(state.fehb),
     hsa: Boolean(state.hsa),
-    les_uploaded: Boolean(state.lesAutofill?.salary || state.lesAutofill?.tsp || state.lesAutofill?.fegli),
+    ...submissionLesFileFields(state),
 
     target_retirement_age: num(goals.targetRetirementAge) || null,
     replacement_percent: num(goals.replacementPercent) || null,
@@ -161,26 +162,21 @@ export async function POST(req: Request) {
   );
 
   try {
-    const inserted = await supabaseRest<{ id: string }[]>("submissions", {
-      method: "POST",
-      body: stamped,
-      returnRepresentation: true,
+    let clerkLinked = true;
+    const inserted = await insertSubmissionWithFallback(stamped, (payload) => {
+      clerkLinked = "clerk_user_id" in payload;
+      return supabaseRest<{ id: string }[]>("submissions", {
+        method: "POST",
+        body: payload,
+        returnRepresentation: true,
+      });
     });
-    return NextResponse.json({ saved: true, id: inserted[0]?.id ?? null });
+    return NextResponse.json({
+      saved: true,
+      id: inserted[0]?.id ?? null,
+      ...(clerkLinked ? {} : { clerkLinked: false }),
+    });
   } catch (e) {
-    if (isMissingClerkColumnError(e)) {
-      try {
-        const inserted = await supabaseRest<{ id: string }[]>("submissions", {
-          method: "POST",
-          body: withoutClerkColumns(stamped),
-          returnRepresentation: true,
-        });
-        return NextResponse.json({ saved: true, id: inserted[0]?.id ?? null, clerkLinked: false });
-      } catch (retryError) {
-        console.error("submission save failed:", retryError);
-        return NextResponse.json({ saved: false, reason: "db-error" }, { status: 502 });
-      }
-    }
     console.error("submission save failed:", e);
     return NextResponse.json({ saved: false, reason: "db-error" }, { status: 502 });
   }

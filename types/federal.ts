@@ -331,8 +331,30 @@ export interface LESParseResult {
   tspContributionType: "percent" | "dollar" | null;
   fegliDeduction: number | null;
   payPeriod: string | null;
+  /** Annualized base or adjusted base pay, in dollars. Null when the LES doesn't show it. */
+  annualSalary: number | null;
+  /** Service Computation Date, YYYY-MM-DD. */
+  scd: string | null;
+  retirementSystem: RetirementSystem | null;
+  tspTaxType: TSPTaxType | null;
+  /** 0–100 Traditional share when a split can be read from Traditional vs Roth deductions. */
+  tspTraditionalPercent: number | null;
+  fegliEnrollment: FEGLIEnrollment | null;
+  /** Option B multiple of salary, 1–5, when the LES shows it. */
+  fegliOptionBMultiple: 1 | 2 | 3 | 4 | 5 | null;
+  /** True when an FEHB deduction appears. */
+  fehb: boolean | null;
+  /** True when an HSA deduction appears. */
+  hsa: boolean | null;
   confidence: "high" | "medium" | "low";
   mock?: boolean;
+  /** Private storage object path. Null when the file was not saved. */
+  lesFilePath?: string | null;
+  lesFileName?: string | null;
+  lesFileMime?: string | null;
+  lesFileSize?: number | null;
+  lesFileSaved?: boolean;
+  lesFileMessage?: string;
 }
 
 export interface SSEstimateResponse {

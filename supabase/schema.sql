@@ -57,6 +57,10 @@ create table if not exists public.submissions (
   fehb                    boolean,
   hsa                     boolean,
   les_uploaded            boolean not null default false,
+  les_file_path           text,                        -- object path in the private les-uploads bucket
+  les_file_name           text,
+  les_file_mime           text,
+  les_file_size           bigint,
 
   -- Step 3: Goals
   target_retirement_age   numeric,
@@ -124,3 +128,23 @@ insert into public.advisors (name, email, active, sort_order) values
   ('Not sure / Assign me one', '', true, 0),
   ('Sam', '', true, 10)
 on conflict do nothing;
+
+-- ---------- PRIVATE LES UPLOADS ----------
+-- Service-role uploads only. public = false, and no storage.objects policy
+-- is granted to anon or authenticated callers.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'les-uploads',
+  'les-uploads',
+  false,
+  10485760,
+  array['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp']
+)
+on conflict (id) do nothing;
+
+update storage.buckets
+set
+  public = false,
+  file_size_limit = 10485760,
+  allowed_mime_types = array['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp']
+where id = 'les-uploads';
