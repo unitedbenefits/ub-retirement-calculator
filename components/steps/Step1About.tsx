@@ -7,7 +7,7 @@ import { ageFromISO, yearsMonthsLabel } from "@/lib/format";
 import { MARITAL_OPTIONS } from "@/lib/marital";
 import { unionOptionsFor } from "@/lib/unions";
 import type { FederalStatus, UnionAffiliation } from "@/types/federal";
-import MoneyInput from "@/components/ui/MoneyInput";
+import MoneyInput, { LesBadge } from "@/components/ui/MoneyInput";
 import Callout from "@/components/ui/Callout";
 import type { WizardState } from "@/components/wizard-state";
 
@@ -103,9 +103,12 @@ export default function Step1About({ state, setState, onNext, errors }: Props) {
         </div>
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label htmlFor="scd" className="label mb-0">
-              Service Computation Date (SCD)
-            </label>
+            <span className="flex flex-wrap items-center gap-2">
+              <label htmlFor="scd" className="label mb-0">
+                Service Computation Date (SCD)
+              </label>
+              {state.lesAutofill.scd && <LesBadge />}
+            </span>
             {service !== null && service >= 0 && (
               <span className="rounded-full bg-navy/10 px-3 py-0.5 text-sm font-semibold text-navy whitespace-nowrap">
                 {yearsMonthsLabel(service)} of creditable service

@@ -1,11 +1,11 @@
 /**
  * POST /api/ai/gap-narrative — plain-English narratives for the gap analysis
  * and risk sections, plus top-3 recommendations. Deterministic mock fallback
- * when ANTHROPIC_API_KEY is missing.
+ * when neither OPENROUTER_API_KEY nor ANTHROPIC_API_KEY is set.
  */
 
 import { NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import { completeChat, resolveAiConfig } from "@/lib/ai-client";
 import { extractJson } from "@/lib/insights";
 import {
   buildMockGapNarrative,
@@ -15,7 +15,7 @@ import type { GapNarrativeResponse } from "@/types/federal";
 
 export const runtime = "nodejs";
 
-const MODEL = "claude-sonnet-4-6";
+const ANTHROPIC_MODEL = "claude-sonnet-4-6";
 
 const SYSTEM_PROMPT = `You are a warm, professional financial-wellness writer at United Benefits, writing for federal employees. Educational encouragement only — never licensed financial advice, never guarantee outcomes, never invent numbers (only use figures provided).
 
@@ -48,34 +48,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Missing payload" }, { status: 400 });
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
+  if (resolveAiConfig().provider === "none") {
     return NextResponse.json(buildMockGapNarrative(payload));
   }
 
   try {
-    const client = new Anthropic({ apiKey });
-    const message = await client.messages.create({
-      model: MODEL,
-      max_tokens: 1500,
-      temperature: 0.7,
+    const text = await completeChat({
       system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: `Here is the computed gap and risk summary for a federal employee. Write their narratives.
+      user: `Here is the computed gap and risk summary for a federal employee. Write their narratives.
 
 ${JSON.stringify(payload, null, 2)}
 
 Respond with STRICT JSON only.`,
-        },
-      ],
+      maxTokens: 1500,
+      temperature: 0.7,
+      anthropicModel: ANTHROPIC_MODEL,
     });
-
-    const text = message.content
-      .filter((block) => block.type === "text")
-      .map((block) => (block as { type: "text"; text: string }).text)
-      .join("\n");
 
     let parsed: unknown;
     try {

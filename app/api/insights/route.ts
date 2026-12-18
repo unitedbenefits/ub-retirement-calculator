@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import { completeChat, resolveAiConfig } from "@/lib/ai-client";
 import {
   buildMockInsights,
   extractJson,
@@ -11,7 +11,7 @@ import type { BenefitKey, BenefitSelection, PriorityKey } from "@/types";
 
 export const runtime = "nodejs";
 
-const MODEL = "claude-sonnet-4-5";
+const ANTHROPIC_MODEL = "claude-sonnet-4-5";
 
 const SYSTEM_PROMPT = `You are a warm, professional financial-wellness advisor at United Benefits, writing for federal employees and their families. Your role is educational encouragement, NOT licensed financial advice — never present yourself as a licensed advisor and never guarantee outcomes.
 
@@ -104,27 +104,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Missing required profile fields" }, { status: 400 });
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-
   // No key configured → deterministic mock so local dev works end-to-end.
-  if (!apiKey) {
+  if (resolveAiConfig().provider === "none") {
     return NextResponse.json(buildMockInsights(payload));
   }
 
   try {
-    const client = new Anthropic({ apiKey });
-    const message = await client.messages.create({
-      model: MODEL,
-      max_tokens: 2000,
-      temperature: 0.7,
+    const text = await completeChat({
       system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: buildUserPrompt(payload) }],
+      user: buildUserPrompt(payload),
+      maxTokens: 2000,
+      temperature: 0.7,
+      anthropicModel: ANTHROPIC_MODEL,
     });
-
-    const text = message.content
-      .filter((block) => block.type === "text")
-      .map((block) => (block as { type: "text"; text: string }).text)
-      .join("\n");
 
     let parsed: unknown;
     try {

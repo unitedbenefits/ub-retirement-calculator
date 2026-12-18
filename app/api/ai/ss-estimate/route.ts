@@ -2,19 +2,19 @@
  * POST /api/ai/ss-estimate — estimate Social Security benefits at 62 / FRA /
  * 70 via Claude, cross-checked against the deterministic bend-point
  * approximation. If Claude's numbers deviate >40% from the deterministic
- * fallback, the fallback wins (usedFallback: true). Mock mode (no API key)
- * returns the fallback directly.
+ * fallback, the fallback wins (usedFallback: true). Mock mode (no OpenRouter
+ * or Anthropic key) returns the fallback directly.
  */
 
 import { NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import { completeChat, resolveAiConfig } from "@/lib/ai-client";
 import { extractJson } from "@/lib/insights";
 import { ssEstimateApprox, SS_FRA } from "@/lib/fers-calculations";
 import type { SSEstimateResponse } from "@/types/federal";
 
 export const runtime = "nodejs";
 
-const MODEL = "claude-sonnet-4-6";
+const ANTHROPIC_MODEL = "claude-sonnet-4-6";
 
 const SYSTEM_PROMPT = `You are a Social Security benefit estimation assistant. Given a person's current age, salary, and years of federal service, estimate their monthly Social Security benefit at age 62, at Full Retirement Age (FRA), and at age 70 using the standard SSA bend-point formula logic:
 - Approximate AIME from current salary (capped at the taxable maximum, ~$168,600 for 2024) as a proxy for career-average indexed earnings, scaled by career length relative to a 35-year career.
@@ -80,8 +80,7 @@ export async function POST(request: Request) {
   // Deterministic bend-point approximation — always computed server-side.
   const fallback = ssEstimateApprox(salary, age, yos);
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
+  if (resolveAiConfig().provider === "none") {
     const mock: SSEstimateResponse = {
       at62: fallback.at62,
       atFRA: fallback.atFRA,
@@ -97,30 +96,19 @@ export async function POST(request: Request) {
   }
 
   try {
-    const client = new Anthropic({ apiKey });
-    const message = await client.messages.create({
-      model: MODEL,
-      max_tokens: 800,
-      temperature: 0,
+    const text = await completeChat({
       system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: `Estimate Social Security benefits for:
+      user: `Estimate Social Security benefits for:
 - Current age: ${age}
 - Current annual salary: $${Math.round(salary)}
 - Years of federal service so far: ${yos}
 - Service computation date: ${body.scd ?? "not provided"}
 
 Respond with STRICT JSON only.`,
-        },
-      ],
+      maxTokens: 800,
+      temperature: 0,
+      anthropicModel: ANTHROPIC_MODEL,
     });
-
-    const text = message.content
-      .filter((block) => block.type === "text")
-      .map((block) => (block as { type: "text"; text: string }).text)
-      .join("\n");
 
     let parsed: unknown;
     try {

@@ -55,3 +55,46 @@ export async function supabaseRest<T>(
   }
   return (await res.json()) as T;
 }
+
+function storageHeaders(contentType: string): Headers {
+  const key = serverKey();
+  const h = new Headers();
+  h.set(["api", "key"].join(""), key);
+  h.set("Authorization", ["Bearer", key].join(" "));
+  h.set("content-type", contentType);
+  h.set("x-upsert", "false");
+  h.set("cache-control", "no-store");
+  return h;
+}
+
+/** Private object URL. Never the `/object/public/` path. */
+export function storageObjectUrl(bucket: string, objectPath: string): string {
+  const base = projectUrl().replace(/\/+$/, "");
+  const encoded = [bucket, ...objectPath.split("/").filter(Boolean)]
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `${base}/storage/v1/object/${encoded}`;
+}
+
+/**
+ * Upload bytes to a Storage bucket via the service role.
+ * Callers choose a private bucket; this helper does not mark anything public.
+ */
+export async function supabaseStorageUpload(
+  bucket: string,
+  objectPath: string,
+  bytes: Uint8Array,
+  contentType: string
+): Promise<void> {
+  if (!supabaseConfigured()) throw new Error("Supabase is not configured");
+  const res = await fetch(storageObjectUrl(bucket, objectPath), {
+    method: "POST",
+    headers: storageHeaders(contentType),
+    body: Buffer.from(bytes),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Supabase storage upload failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+}
